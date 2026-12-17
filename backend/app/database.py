@@ -9,8 +9,20 @@ from app.config import get_database_url
 MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "migrations"
 
 
+def open_app_connection() -> psycopg.Connection:
+    connection = psycopg.connect(get_database_url(), row_factory=dict_row)
+    try:
+        # Drop owner/superuser privileges for runtime queries; commit keeps IDLE status for transactions.
+        connection.execute("SET ROLE app_user")
+        connection.commit()
+    except Exception:
+        connection.close()
+        raise
+    return connection
+
+
 def get_db() -> Iterator[psycopg.Connection]:
-    with psycopg.connect(get_database_url(), row_factory=dict_row) as connection:
+    with open_app_connection() as connection:
         yield connection
 
 

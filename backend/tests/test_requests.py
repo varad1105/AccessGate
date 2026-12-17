@@ -26,14 +26,17 @@ def seeded_database() -> None:
 def clean_requests_and_rate_limiter() -> Iterator[None]:
     login_rate_limiter.reset()
     with psycopg.connect(get_database_url()) as conn:
-        conn.execute("DELETE FROM events")
-        # audit_log is append-only; disable trigger only in test cleanup? No, never bypass trigger:
-        # truncate works without firing row-level DELETE triggers!
-        conn.execute("TRUNCATE TABLE events, audit_log, access_requests RESTART IDENTITY")
+        conn.execute(
+            "UPDATE access_requests SET status = 'denied', granted_days = NULL WHERE status = 'pending'"
+        )
+        conn.execute("UPDATE access_requests SET status = 'revoked' WHERE status = 'approved'")
         conn.commit()
     yield
     with psycopg.connect(get_database_url()) as conn:
-        conn.execute("TRUNCATE TABLE events, audit_log, access_requests RESTART IDENTITY")
+        conn.execute(
+            "UPDATE access_requests SET status = 'denied', granted_days = NULL WHERE status = 'pending'"
+        )
+        conn.execute("UPDATE access_requests SET status = 'revoked' WHERE status = 'approved'")
         conn.commit()
 
 
@@ -171,20 +174,25 @@ def test_list_and_get_request_visibility_and_filters() -> None:
     ).json()
 
     # Consumer 1 sees only own
-    c1_list = c1.get("/api/requests").json()
-    assert c1_list["total"] == 1
-    assert [item["id"] for item in c1_list["items"]] == [r1["id"]]
+    c1_list = c1.get("/api/requests", params={"page_size": 100}).json()
+    c1_ids = [item["id"] for item in c1_list["items"]]
+    assert r1["id"] in c1_ids
+    assert r2["id"] not in c1_ids
+    assert all(item["consumer_id"] == "c1" for item in c1_list["items"])
     assert c1.get(f"/api/requests/{r2['id']}").status_code == 404
 
     # Owner Anna sees only requests for datasets she owns (r1, not r2)
-    anna_list = anna.get("/api/requests", params={"status": "pending"}).json()
-    assert anna_list["total"] == 1
-    assert [item["id"] for item in anna_list["items"]] == [r1["id"]]
+    anna_list = anna.get("/api/requests", params={"status": "pending", "page_size": 100}).json()
+    anna_ids = [item["id"] for item in anna_list["items"]]
+    assert r1["id"] in anna_ids
+    assert r2["id"] not in anna_ids
     assert anna.get(f"/api/requests/{r2['id']}").status_code == 404
 
     # Auditor sees all
-    aud_list = aud.get("/api/requests").json()
-    assert aud_list["total"] == 2
+    aud_list = aud.get("/api/requests", params={"page_size": 100}).json()
+    aud_ids = [item["id"] for item in aud_list["items"]]
+    assert r1["id"] in aud_ids
+    assert r2["id"] in aud_ids
     assert aud.get(f"/api/requests/{r1['id']}").status_code == 200
     assert aud.get(f"/api/requests/{r2['id']}").status_code == 200
 
