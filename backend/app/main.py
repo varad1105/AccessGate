@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from app.auth import router as auth_router
 from app.datasets import router as datasets_router
 from app.errors import register_error_handlers
+from app.requests import router as requests_router
 from app.seed import main as initialize_database
 
 @asynccontextmanager
@@ -23,6 +24,7 @@ app.add_middleware(GZipMiddleware, minimum_size=500)
 register_error_handlers(app)
 app.include_router(auth_router)
 app.include_router(datasets_router)
+app.include_router(requests_router)
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 
