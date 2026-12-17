@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: accessgate
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: SEED_PASSWORD
+        sync: false
+      - key: DAY_SECONDS
+        value: "86400"
+      - key: COOKIE_SECURE
+        value: "true"
