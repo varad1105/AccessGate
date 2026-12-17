@@ -7,6 +7,7 @@ import { useAuth, type Role } from "./auth/AuthProvider";
 import { ConflictBanner, EmptyState, ErrorState, LoadingSkeleton, notifyToast } from "./components/feedback";
 import { ConsumerDatasetsPage, ConsumerRequestsPage } from "./consumerPages";
 import { apiRequest } from "./lib/api";
+import { OwnerInboxPage } from "./ownerPages";
 
 interface Dataset {
   id: string;
@@ -133,30 +134,6 @@ export function DatasetDetailPage() {
 export function RequestsPage({ mode }: { mode: "mine" | "inbox" }) {
   if (mode === "mine") return <ConsumerRequestsPage />;
   return <OwnerInboxPage />;
-}
-
-function OwnerInboxPage() {
-  const [searchParams, setSearchParams] = useSearchParams();
-  const status = searchParams.get("status") ?? "pending";
-  const query = useQuery({
-    queryKey: ["inbox", status],
-    queryFn: () => apiRequest<RequestList>(`/api/requests?${new URLSearchParams({ status, page_size: "100" })}`),
-  });
-
-  return <>
-    <PageHeading eyebrow="OWNER WORKSPACE" title="Request inbox" detail="Review requests for datasets you own." />
-    <div className="filter-bar" aria-label="Request status filter">
-      {["pending", "approved", "denied"].map((value) => <button key={value} className={`filter-button ${status === value ? "selected" : ""}`} type="button" onClick={() => setSearchParams({ status: value })}>{value}</button>)}
-    </div>
-    <QueryFeedback query={query} />
-    {query.data && (query.data.items.length ? <div className="data-list" role="list">
-      {query.data.items.map((request) => <div className="data-row request-row" role="listitem" key={request.id}>
-        <span className="row-main"><strong>{request.dataset_name}</strong><small>{request.consumer_name}</small></span>
-        <span className="request-days">{request.granted_days ?? request.requested_days} days</span>
-        <StateTag value={request.status} />
-      </div>)}
-    </div> : <EmptyState title="Inbox is clear" detail="There are no requests in this status." />)}
-  </>;
 }
 
 export function RequestDetailPage() {

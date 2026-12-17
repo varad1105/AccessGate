@@ -16,6 +16,7 @@ import { Activity, LogOut, ShieldCheck } from "lucide-react";
 import { AuthProvider, useAuth, type Role } from "./auth/AuthProvider";
 import { LoadingSkeleton, notifyToast, SessionExpiredDialog, ToastRegion } from "./components/feedback";
 import { useEventStream } from "./hooks/useEventStream";
+import { OwnerRequestDetailPage } from "./ownerPages";
 import {
   AuditPage,
   DatasetDetailPage,
@@ -170,6 +171,7 @@ function RouterApp() {
         <Route element={<ProtectedRoute roles={["owner"]} />}>
           <Route element={<ConsoleLayout />}>
             <Route path="inbox" element={<RequestsPage mode="inbox" />} />
+            <Route path="inbox/:id" element={<OwnerRequestDetailPage />} />
           </Route>
         </Route>
         <Route path="*" element={<NotFoundPage />} />
