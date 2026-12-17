@@ -144,3 +144,18 @@ test("select all stops at 50 and disables additional requests", async ({ page })
   await expect(page.getByText("Max 50 requests can be selected.")).toBeVisible();
   await expect(page.getByRole("checkbox", { name: /Select request for dataset_0051/ })).toBeDisabled();
 });
+
+test("lineage restores a node from the URL and supports stress mode", async ({ page }) => {
+  await page.goto("/login");
+  await page.getByLabel("Username").fill("aud");
+  await page.getByLabel("Password").fill("AccessGateDemo123!");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/audit$/);
+
+  await page.goto("/lineage?node=n0042");
+  await expect(page.locator(".lineage-selected-heading h2")).toHaveText("inventory_raw_012");
+  await expect(page).toHaveURL(/\/lineage\?node=n0042$/);
+
+  await page.goto("/lineage?stress=1000");
+  await expect(page.locator(".lineage-total")).toContainText("1000 nodes");
+});

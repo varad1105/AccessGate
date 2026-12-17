@@ -1,13 +1,15 @@
-import { useState, type FormEvent } from "react";
+import { lazy, Suspense, useState, type FormEvent } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowDownRight, ArrowRight, Database, LockKeyhole, Search } from "lucide-react";
+import { ArrowDownRight, ArrowRight, Database, LockKeyhole } from "lucide-react";
 
 import { useAuth, type Role } from "./auth/AuthProvider";
 import { ConflictBanner, EmptyState, ErrorState, LoadingSkeleton, notifyToast } from "./components/feedback";
 import { ConsumerDatasetsPage, ConsumerRequestsPage } from "./consumerPages";
 import { apiRequest } from "./lib/api";
 import { OwnerInboxPage } from "./ownerPages";
+
+const CytoscapeLineagePage = lazy(() => import("./lineagePage").then((module) => ({ default: module.CytoscapeLineagePage })));
 
 interface Dataset {
   id: string;
@@ -39,7 +41,6 @@ interface RequestItem {
 }
 interface RequestList { items: RequestItem[]; total: number; page: number; page_size: number }
 interface RequestDetail extends RequestItem { audit_log: Array<{ id: number; actor_label: string; at: string; from_state: string | null; to_state: string; reason: string }> }
-interface Graph { nodes: Array<Pick<Dataset, "id" | "name" | "layer" | "sensitivity" | "owners">>; edges: Array<{ source: string; target: string }> }
 interface AuditList { items: Array<{ id: number; at: string; request_id: string; dataset_id: string; dataset_name: string; consumer_id: string; actor_label: string; from_state: string | null; to_state: string; reason: string; requested_days: number; granted_days: number | null }>; total: number }
 
 function PageHeading({ eyebrow, title, detail }: { eyebrow: string; title: string; detail: string }) {
@@ -152,30 +153,7 @@ export function RequestDetailPage() {
 }
 
 export function LineagePage() {
-  const [searchParams, setSearchParams] = useSearchParams();
-  const query = useQuery({ queryKey: ["graph"], queryFn: () => apiRequest<Graph>("/api/graph") });
-  const selectedId = searchParams.get("node");
-  const search = searchParams.get("q")?.toLowerCase() ?? "";
-  const selected = query.data?.nodes.find((node) => node.id === selectedId) ?? null;
-  const adjacent = query.data?.edges.filter((edge) => edge.source === selectedId || edge.target === selectedId) ?? [];
-
-  return <>
-    <PageHeading eyebrow="DATA RELATIONSHIPS" title="Lineage" detail="Explore upstream and downstream dataset connections." />
-    <QueryFeedback query={query} />
-    {query.data && <div className="lineage-layout">
-      <section className="lineage-browser" aria-label="Dataset graph nodes">
-        <label className="search-field"><Search size={17} aria-hidden="true" /><span className="sr-only">Filter graph nodes</span><input placeholder="Filter nodes" value={searchParams.get("q") ?? ""} onChange={(event) => setSearchParams((current) => { const next = new URLSearchParams(current); if (event.target.value) next.set("q", event.target.value); else next.delete("q"); return next; }, { replace: true })} /></label>
-        <div className="node-list">{query.data.nodes.filter((node) => !search || node.name.toLowerCase().includes(search)).map((node) => <button className={`node-button ${selectedId === node.id ? "selected" : ""}`} key={node.id} type="button" onClick={() => setSearchParams((current) => { const next = new URLSearchParams(current); next.set("node", node.id); return next; })}><span className="node-id">{node.id}</span><span>{node.name}</span><small>{node.layer} · {node.sensitivity}</small></button>)}</div>
-      </section>
-      <section className="lineage-detail">
-        {selected ? <>
-          <p className="eyebrow">SELECTED DATASET</p><h2>{selected.name}</h2><p className="muted">{selected.id} · {selected.layer} · {selected.sensitivity}</p>
-          <h3>Connected datasets <span className="result-count">{adjacent.length}</span></h3>
-          {adjacent.length ? <ul className="connection-list">{adjacent.map((edge) => { const upstream = edge.target === selected.id; const nodeId = upstream ? edge.source : edge.target; const node = query.data.nodes.find((item) => item.id === nodeId); return <li key={`${edge.source}-${edge.target}`}><span className="connection-direction">{upstream ? "Upstream" : "Downstream"}</span><button type="button" onClick={() => setSearchParams((current) => { const next = new URLSearchParams(current); next.set("node", nodeId); return next; })}>{node?.name ?? nodeId}<ArrowRight size={15} /></button></li>; })}</ul> : <EmptyState title="No direct connections" detail="No edges connect directly to this dataset." />}
-        </> : <EmptyState title="Select a dataset" detail="Choose a node to inspect its direct connections." />}
-      </section>
-    </div>}
-  </>;
+  return <Suspense fallback={<LoadingSkeleton rows={5} />}><CytoscapeLineagePage /></Suspense>;
 }
 
 export function AuditPage() {

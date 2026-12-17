@@ -10,6 +10,7 @@
   "dependencies": {
     "@tanstack/react-query": "^5.108.7",
     "@vitejs/plugin-react": "latest",
+    "cytoscape": "^3.35.1",
     "lucide-react": "^1.94.0",
     "react": "latest",
     "react-dom": "latest",
@@ -17,6 +18,7 @@
     "vite": "latest"
   },
   "devDependencies": {
+    "@types/cytoscape": "^3.21.9",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "typescript": "latest"
