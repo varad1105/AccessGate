@@ -68,21 +68,22 @@ def sanitize_csv_cell(value: Any) -> str:
     return text
 
 
-def _parse_states(raw_values: list[str] | None) -> list[str] | None:
+def _parse_states(raw_values: list[str] | None, *, allow_created: bool = False) -> list[str] | None:
     if raw_values is None:
         return None
 
+    allowed_states = (*ALLOWED_STATUSES, *(('created',) if allow_created else ()))
     parsed: list[str] = []
     seen: set[str] = set()
     for raw in raw_values:
         for part in raw.split(","):
             token = part.strip()
-            if token not in ALLOWED_STATUSES:
+            if token not in allowed_states:
                 raise ApiError(
                     422,
                     "VALIDATION_ERROR",
                     "Invalid state filter",
-                    details={"invalid": token, "allowed": list(ALLOWED_STATUSES)},
+                    details={"invalid": token, "allowed": list(allowed_states)},
                 )
             if token not in seen:
                 seen.add(token)
@@ -95,6 +96,7 @@ def _build_audit_where_clause(
     *,
     actor: str | None,
     state: list[str] | None,
+    from_state: list[str] | None,
     from_time: datetime | None,
     to_time: datetime | None,
     dataset: str | None,
@@ -108,6 +110,7 @@ def _build_audit_where_clause(
         )
 
     states = _parse_states(state)
+    from_states = _parse_states(from_state, allow_created=True)
     conditions: list[str] = []
     params: list[Any] = []
 
@@ -128,6 +131,20 @@ def _build_audit_where_clause(
     if states:
         conditions.append("a.to_state = ANY(%s)")
         params.append(states)
+
+    if from_states:
+        # The first row of a request has no previous status, so from_state is NULL.
+        # The UI calls that starting point "created"; it is not a stored status.
+        include_created = "created" in from_states
+        previous_states = [value for value in from_states if value != "created"]
+        if include_created and previous_states:
+            conditions.append("(a.from_state IS NULL OR a.from_state = ANY(%s))")
+            params.append(previous_states)
+        elif include_created:
+            conditions.append("a.from_state IS NULL")
+        else:
+            conditions.append("a.from_state = ANY(%s)")
+            params.append(previous_states)
 
     if from_time is not None:
         conditions.append("a.at >= %s")
@@ -183,6 +200,8 @@ AUDIT_SELECT_SQL = """
 def list_audit_log(
     actor: str | None = Query(default=None, max_length=64),
     state: list[str] | None = Query(default=None),
+    to_state: list[str] | None = Query(default=None),
+    from_state: list[str] | None = Query(default=None),
     from_time: datetime | None = Query(default=None, alias="from"),
     to_time: datetime | None = Query(default=None, alias="to"),
     dataset: str | None = Query(default=None, max_length=128),
@@ -195,7 +214,9 @@ def list_audit_log(
     where_sql, params = _build_audit_where_clause(
         user,
         actor=actor,
-        state=state,
+        # `to_state` is the timeline filter. `state` stays so older clients keep working.
+        state=to_state if to_state is not None else state,
+        from_state=from_state,
         from_time=from_time,
         to_time=to_time,
         dataset=dataset,
@@ -237,6 +258,8 @@ def list_audit_log(
 def export_audit_csv(
     actor: str | None = Query(default=None, max_length=64),
     state: list[str] | None = Query(default=None),
+    to_state: list[str] | None = Query(default=None),
+    from_state: list[str] | None = Query(default=None),
     from_time: datetime | None = Query(default=None, alias="from"),
     to_time: datetime | None = Query(default=None, alias="to"),
     dataset: str | None = Query(default=None, max_length=128),
@@ -246,7 +269,8 @@ def export_audit_csv(
     where_sql, params = _build_audit_where_clause(
         user,
         actor=actor,
-        state=state,
+        state=to_state if to_state is not None else state,
+        from_state=from_state,
         from_time=from_time,
         to_time=to_time,
         dataset=dataset,

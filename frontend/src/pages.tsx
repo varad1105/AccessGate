@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState, type FormEvent } from "react";
-import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDownRight, ArrowRight, Database, LockKeyhole } from "lucide-react";
 
@@ -41,7 +41,6 @@ interface RequestItem {
 }
 interface RequestList { items: RequestItem[]; total: number; page: number; page_size: number }
 interface RequestDetail extends RequestItem { audit_log: Array<{ id: number; actor_label: string; at: string; from_state: string | null; to_state: string; reason: string }> }
-interface AuditList { items: Array<{ id: number; at: string; request_id: string; dataset_id: string; dataset_name: string; consumer_id: string; actor_label: string; from_state: string | null; to_state: string; reason: string; requested_days: number; granted_days: number | null }>; total: number }
 
 function PageHeading({ eyebrow, title, detail }: { eyebrow: string; title: string; detail: string }) {
   return <div className="page-heading"><p className="eyebrow">{eyebrow}</p><h1>{title}</h1><p>{detail}</p></div>;
@@ -154,46 +153,6 @@ export function RequestDetailPage() {
 
 export function LineagePage() {
   return <Suspense fallback={<LoadingSkeleton rows={5} />}><CytoscapeLineagePage /></Suspense>;
-}
-
-export function AuditPage() {
-  const [searchParams, setSearchParams] = useSearchParams();
-  const actor = searchParams.get("actor") ?? "";
-  const state = searchParams.get("state") ?? "";
-  const from = searchParams.get("from") ?? "";
-  const to = searchParams.get("to") ?? "";
-  const query = useQuery({
-    queryKey: ["audit", actor, state, from, to],
-    queryFn: () => {
-      const params = new URLSearchParams({ page_size: "100" });
-      if (actor) params.set("actor", actor);
-      if (state) params.set("state", state);
-      if (from) params.set("from", from);
-      if (to) params.set("to", to);
-      return apiRequest<AuditList>(`/api/audit?${params.toString()}`);
-    },
-  });
-
-  function updateFilter(key: string, value: string) {
-    setSearchParams((current) => {
-      const next = new URLSearchParams(current);
-      if (value) next.set(key, value);
-      else next.delete(key);
-      return next;
-    }, { replace: true });
-  }
-
-  return <>
-    <PageHeading eyebrow="OVERSIGHT" title="Audit log" detail="Review request decisions and access changes." />
-    <form className="audit-filters" onSubmit={(event) => event.preventDefault()}>
-      <label>Actor<input value={actor} onChange={(event) => updateFilter("actor", event.target.value)} placeholder="Username or label" /></label>
-      <label>State<select value={state} onChange={(event) => updateFilter("state", event.target.value)}><option value="">All states</option>{["pending", "approved", "denied", "revoked", "expired"].map((item) => <option key={item}>{item}</option>)}</select></label>
-      <label>From<input type="datetime-local" value={from.slice(0, 16)} onChange={(event) => updateFilter("from", event.target.value ? new Date(event.target.value).toISOString() : "")} /></label>
-      <label>To<input type="datetime-local" value={to.slice(0, 16)} onChange={(event) => updateFilter("to", event.target.value ? new Date(event.target.value).toISOString() : "")} /></label>
-    </form>
-    <QueryFeedback query={query} />
-    {query.data && (query.data.items.length ? <div className="audit-list">{query.data.items.map((item) => <article className="audit-row" key={item.id}><div className="audit-state"><StateTag value={item.to_state} /><time>{new Date(item.at).toLocaleString()}</time></div><div className="audit-title"><strong>{item.dataset_name}</strong><span>{item.from_state ?? "created"} → {item.to_state}</span></div><p>{item.actor_label}{item.reason ? ` · ${item.reason}` : ""}</p></article>)}</div> : <EmptyState title="No audit events" detail="Try widening the selected filters." />)}
-  </>;
 }
 
 export function NotAllowedPage() {
