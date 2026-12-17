@@ -208,13 +208,14 @@ def _fetch_request_item(db: psycopg.Connection, request_id: str) -> AccessReques
     return AccessRequestItem(**row)
 
 
-def _insert_audit_and_events(
+def record_transition_audit_and_events(
     db: psycopg.Connection,
     *,
     request_id: str,
     dataset_id: str,
     consumer_id: str,
-    actor: AuthenticatedUser,
+    actor_id: str | None,
+    actor_label: str,
     from_state: str | None,
     to_state: str,
     reason: str,
@@ -232,8 +233,8 @@ def _insert_audit_and_events(
         """,
         (
             request_id,
-            actor.id,
-            actor.display_name,
+            actor_id,
+            actor_label,
             from_state,
             to_state,
             reason,
@@ -262,8 +263,8 @@ def _insert_audit_and_events(
             "dataset_id": dataset_id,
             "from_state": from_state,
             "status": to_state,
-            "actor_id": actor.id,
-            "actor_label": actor.display_name,
+            "actor_id": actor_id,
+            "actor_label": actor_label,
             "granted_days": granted_days,
             "reason": reason,
         }
@@ -276,6 +277,36 @@ def _insert_audit_and_events(
             """,
             (recipient["id"], request_id, event_type, payload),
         )
+
+
+def _insert_audit_and_events(
+    db: psycopg.Connection,
+    *,
+    request_id: str,
+    dataset_id: str,
+    consumer_id: str,
+    actor: AuthenticatedUser,
+    from_state: str | None,
+    to_state: str,
+    reason: str,
+    requested_days: int,
+    granted_days: int | None,
+    event_type: str,
+) -> None:
+    record_transition_audit_and_events(
+        db,
+        request_id=request_id,
+        dataset_id=dataset_id,
+        consumer_id=consumer_id,
+        actor_id=actor.id,
+        actor_label=actor.display_name,
+        from_state=from_state,
+        to_state=to_state,
+        reason=reason,
+        requested_days=requested_days,
+        granted_days=granted_days,
+        event_type=event_type,
+    )
 
 
 def _load_already_decided_details(db: psycopg.Connection, request_id: str) -> dict[str, Any]:
