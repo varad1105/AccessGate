@@ -16,9 +16,9 @@ import { Activity, LogOut, ShieldCheck } from "lucide-react";
 import { AuthProvider, useAuth, type Role } from "./auth/AuthProvider";
 import { LoadingSkeleton, notifyToast, SessionExpiredDialog, ToastRegion } from "./components/feedback";
 import { useEventStream } from "./hooks/useEventStream";
+import { AuditPage } from "./auditPage";
 import { OwnerRequestDetailPage } from "./ownerPages";
 import {
-  AuditPage,
   DatasetDetailPage,
   DatasetsPage,
   LineagePage,
@@ -80,6 +80,7 @@ function ConsoleLayout() {
 
   return (
     <div className="app-shell">
+      <a className="skip-link" href="#main-content">Skip to content</a>
       <header className="topbar">
         <Link className="brand" to={user ? roleHome[user.role] : "/login"}>
           <span className="brand-mark"><ShieldCheck size={19} aria-hidden="true" /></span>
@@ -105,7 +106,7 @@ function ConsoleLayout() {
         ))}
       </nav>
 
-      <main className="page-wrap"><Outlet /></main>
+      <main id="main-content" className="page-wrap" tabIndex={-1}><Outlet /></main>
     </div>
   );
 }
@@ -159,6 +160,10 @@ function RouterApp() {
             <Route path="datasets" element={<DatasetsPage />} />
             <Route path="datasets/:id" element={<DatasetDetailPage />} />
             <Route path="lineage" element={<LineagePage />} />
+          </Route>
+        </Route>
+        <Route element={<ProtectedRoute roles={["owner", "auditor"]} />}>
+          <Route element={<ConsoleLayout />}>
             <Route path="audit" element={<AuditPage />} />
           </Route>
         </Route>

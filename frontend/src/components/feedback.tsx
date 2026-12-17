@@ -69,18 +69,22 @@ export function ToastRegion() {
     return () => window.removeEventListener("accessgate:toast", addToast);
   }, []);
 
+  const latestError = [...toasts].reverse().find((toast) => toast.kind === "error")?.message ?? "";
   return (
-    <div className="toast-region" aria-live="polite" aria-label="Notifications">
-      {toasts.map((toast) => (
-        <div className={`toast ${toast.kind}`} key={toast.id}>
-          {toast.kind === "success" ? <Check size={16} /> : <AlertTriangle size={16} />}
-          <span>{toast.message}</span>
-          <button className="toast-close" type="button" aria-label="Dismiss notification" onClick={() => setToasts((items) => items.filter((item) => item.id !== toast.id))}>
-            <X size={15} />
-          </button>
-        </div>
-      ))}
-    </div>
+    <>
+      <div className="sr-only" role="alert" aria-live="assertive" aria-atomic="true">{latestError}</div>
+      <div className="toast-region" aria-live="polite" aria-label="Notifications">
+        {toasts.map((toast) => (
+          <div className={`toast ${toast.kind}`} key={toast.id}>
+            {toast.kind === "success" ? <Check size={16} /> : <AlertTriangle size={16} />}
+            <span>{toast.message}</span>
+            <button className="toast-close" type="button" aria-label="Dismiss notification" onClick={() => setToasts((items) => items.filter((item) => item.id !== toast.id))}>
+              <X size={15} />
+            </button>
+          </div>
+        ))}
+      </div>
+    </>
   );
 }
 
