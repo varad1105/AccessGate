@@ -8,9 +8,12 @@
     "build": "tsc -b && vite build"
   },
   "dependencies": {
+    "@tanstack/react-query": "^5.108.7",
     "@vitejs/plugin-react": "latest",
+    "lucide-react": "^1.94.0",
     "react": "latest",
     "react-dom": "latest",
+    "react-router-dom": "^7.18.8",
     "vite": "latest"
   },
   "devDependencies": {

@@ -1,27 +1,191 @@
-export default function App() {
+import { createContext, useContext, useEffect, useState } from "react";
+import {
+  BrowserRouter,
+  Link,
+  Navigate,
+  NavLink,
+  Outlet,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+} from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { Activity, LogOut, ShieldCheck } from "lucide-react";
+
+import { AuthProvider, useAuth, type Role } from "./auth/AuthProvider";
+import { LoadingSkeleton, notifyToast, SessionExpiredDialog, ToastRegion } from "./components/feedback";
+import { useEventStream } from "./hooks/useEventStream";
+import {
+  AuditPage,
+  DatasetDetailPage,
+  DatasetsPage,
+  LineagePage,
+  LoginPage,
+  NotAllowedPage,
+  NotFoundPage,
+  RequestDetailPage,
+  RequestsPage,
+} from "./pages";
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: { retry: 1, refetchOnWindowFocus: false, staleTime: 15_000 },
+  },
+});
+
+const roleHome: Record<Role, string> = {
+  consumer: "/datasets",
+  owner: "/inbox",
+  auditor: "/audit",
+};
+
+const LiveStatusContext = createContext<ReturnType<typeof useEventStream> | null>(null);
+
+function safeReturnPath(value: unknown): string | null {
+  return typeof value === "string" && value.startsWith("/") && !value.startsWith("//")
+    ? value
+    : null;
+}
+
+function ProtectedRoute({ roles }: { roles: Role[] }) {
+  const { user, loading } = useAuth();
+  const location = useLocation();
+
+  if (loading) return <div className="page-wrap"><LoadingSkeleton rows={3} /></div>;
+  if (!user) {
+    const returnTo = `${location.pathname}${location.search}${location.hash}`;
+    return <Navigate to="/login" replace state={{ returnTo }} />;
+  }
+  if (!roles.includes(user.role)) return <NotAllowedPage />;
+  return <Outlet />;
+}
+
+function ConsoleLayout() {
+  const { user, logout } = useAuth();
+  const stream = useContext(LiveStatusContext);
+  const nav = user?.role === "owner"
+    ? [["/datasets", "Datasets"], ["/inbox", "Inbox"], ["/lineage", "Lineage"], ["/audit", "Audit"]]
+    : user?.role === "auditor"
+      ? [["/datasets", "Datasets"], ["/lineage", "Lineage"], ["/audit", "Audit"]]
+      : [["/datasets", "Datasets"], ["/my-requests", "My requests"], ["/lineage", "Lineage"]];
+
+  async function signOut() {
+    await logout();
+    notifyToast("You have signed out.");
+  }
+
   return (
-    <main className="console">
+    <div className="app-shell">
       <header className="topbar">
-        <a className="brand" href="/" aria-label="AccessGate home">
-          <span className="brand-mark" aria-hidden="true">A</span>
+        <Link className="brand" to={user ? roleHome[user.role] : "/login"}>
+          <span className="brand-mark"><ShieldCheck size={19} aria-hidden="true" /></span>
           <span>AccessGate</span>
-        </a>
-        <span className="environment"><span />Workspace</span>
+        </Link>
+        <div className="topbar-tools">
+          <span className={`stream-status ${stream?.status ?? "reconnecting"}`} title={stream?.lastEventId ? `Last event ${stream.lastEventId}` : "Live updates"}>
+            <Activity size={15} aria-hidden="true" />
+            <span>{stream?.status === "connected" ? "Live" : "Reconnecting"}</span>
+          </span>
+          <span className="user-label">{user?.display_name}</span>
+          <button className="icon-button" type="button" onClick={signOut} aria-label="Sign out" title="Sign out">
+            <LogOut size={18} aria-hidden="true" />
+          </button>
+        </div>
       </header>
 
-      <section className="intro" aria-labelledby="page-title">
-        <p className="eyebrow">DATA SPACE / ACCESS CONTROL</p>
-        <h1 id="page-title">Access, with intent.</h1>
-        <p className="description">A clear view of requests to your data space.</p>
-      </section>
+      <nav className="primary-nav" aria-label="Main navigation">
+        {nav.map(([to, label]) => (
+          <NavLink key={to} to={to} end={to === "/datasets" || to === "/inbox" || to === "/audit"}>
+            {label}
+          </NavLink>
+        ))}
+      </nav>
 
-      <section className="empty-state" aria-label="Access requests">
-        <div className="empty-icon" aria-hidden="true">↗</div>
-        <div>
-          <h2>Requests will appear here</h2>
-          <p>There are no access requests to review yet.</p>
-        </div>
-      </section>
-    </main>
+      <main className="page-wrap"><Outlet /></main>
+    </div>
+  );
+}
+
+function SessionExpiryHandler() {
+  const { login, logout } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [returnTo, setReturnTo] = useState<string | null>(null);
+
+  useEffect(() => {
+    const handleExpired = (event: Event) => {
+      const detail = (event as CustomEvent<{ returnTo?: string }>).detail;
+      setReturnTo(safeReturnPath(detail?.returnTo) ?? `${location.pathname}${location.search}${location.hash}`);
+    };
+    window.addEventListener("accessgate:session-expired", handleExpired);
+    return () => window.removeEventListener("accessgate:session-expired", handleExpired);
+  }, [location.hash, location.pathname, location.search]);
+
+  async function reauthenticate(username: string, password: string) {
+    const user = await login(username, password);
+    setReturnTo(null);
+    navigate(returnTo ?? roleHome[user.role], { replace: true });
+  }
+
+  return (
+    <SessionExpiredDialog
+      open={returnTo !== null}
+      onSubmit={reauthenticate}
+      onSignOut={async () => {
+        await logout();
+        setReturnTo(null);
+        navigate("/login", { replace: true });
+      }}
+    />
+  );
+}
+
+function RouterApp() {
+  const { user } = useAuth();
+  const stream = useEventStream(Boolean(user));
+  const landingPath = user ? roleHome[user.role] : "/login";
+
+  return (
+    <LiveStatusContext.Provider value={stream}>
+      <Routes>
+        <Route path="/login" element={<LoginPage roleHome={roleHome} />} />
+        <Route element={<ProtectedRoute roles={["consumer", "owner", "auditor"]} />}>
+          <Route element={<ConsoleLayout />}>
+            <Route index element={<Navigate to={landingPath} replace />} />
+            <Route path="datasets" element={<DatasetsPage />} />
+            <Route path="datasets/:id" element={<DatasetDetailPage />} />
+            <Route path="lineage" element={<LineagePage />} />
+            <Route path="audit" element={<AuditPage />} />
+          </Route>
+        </Route>
+        <Route element={<ProtectedRoute roles={["consumer"]} />}>
+          <Route element={<ConsoleLayout />}>
+            <Route path="my-requests" element={<RequestsPage mode="mine" />} />
+            <Route path="my-requests/:id" element={<RequestDetailPage />} />
+          </Route>
+        </Route>
+        <Route element={<ProtectedRoute roles={["owner"]} />}>
+          <Route element={<ConsoleLayout />}>
+            <Route path="inbox" element={<RequestsPage mode="inbox" />} />
+          </Route>
+        </Route>
+        <Route path="*" element={<NotFoundPage />} />
+      </Routes>
+      <SessionExpiryHandler />
+      <ToastRegion />
+    </LiveStatusContext.Provider>
+  );
+}
+
+export default function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <BrowserRouter>
+        <AuthProvider>
+          <RouterApp />
+        </AuthProvider>
+      </BrowserRouter>
+    </QueryClientProvider>
   );
 }
