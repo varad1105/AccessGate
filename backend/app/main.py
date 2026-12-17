@@ -6,6 +6,8 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from app.auth import router as auth_router
+from app.errors import register_error_handlers
 from app.seed import main as initialize_database
 
 @asynccontextmanager
@@ -15,6 +17,8 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="AccessGate", lifespan=lifespan)
+register_error_handlers(app)
+app.include_router(auth_router)
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 
