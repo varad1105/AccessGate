@@ -1,13 +1,24 @@
+from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import AsyncIterator
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-app = FastAPI(title="AccessGate")
+from app.seed import main as initialize_database
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    initialize_database()
+    yield
+
+
+app = FastAPI(title="AccessGate", lifespan=lifespan)
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 
+@app.get("/api/health")
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}

@@ -10,6 +10,7 @@ WORKDIR /app
 COPY backend/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 COPY backend/app ./app
+COPY backend/migrations ./migrations
 COPY backend/tests ./tests
 COPY backend/pytest.ini ./pytest.ini
 COPY backend/data ./data

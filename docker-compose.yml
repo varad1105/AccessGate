@@ -20,6 +20,7 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL:-postgresql://accessgate:accessgate@db:5432/accessgate}
       JWT_SECRET: ${JWT_SECRET:-replace-with-a-local-development-secret}
+      SEED_PASSWORD: ${SEED_PASSWORD:-AccessGateDemo123!}
       DAY_SECONDS: ${DAY_SECONDS:-86400}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
     depends_on:
