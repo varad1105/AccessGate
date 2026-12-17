@@ -3,10 +3,12 @@ from pathlib import Path
 from typing import AsyncIterator
 
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.auth import router as auth_router
+from app.datasets import router as datasets_router
 from app.errors import register_error_handlers
 from app.seed import main as initialize_database
 
@@ -17,8 +19,10 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="AccessGate", lifespan=lifespan)
+app.add_middleware(GZipMiddleware, minimum_size=500)
 register_error_handlers(app)
 app.include_router(auth_router)
+app.include_router(datasets_router)
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 
