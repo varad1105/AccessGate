@@ -1,5 +1,6 @@
-from datetime import date
+from datetime import date, datetime
 from typing import Any, Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Path, Query
 import psycopg
@@ -49,6 +50,29 @@ class GraphEdge(BaseModel):
 class GraphResponse(BaseModel):
     nodes: list[GraphNode]
     edges: list[GraphEdge]
+
+
+class ImpactDownstream(BaseModel):
+    id: str
+    name: str
+    layer: Layer
+    sensitivity: Literal["public", "internal", "personal", "restricted"]
+    depth: int
+
+
+class ImpactRequest(BaseModel):
+    id: UUID
+    dataset_id: str
+    consumer: str
+    granted_days: int
+    expires_at: datetime
+
+
+class DatasetImpactResponse(BaseModel):
+    dataset: DatasetItem
+    downstream: list[ImpactDownstream]
+    affected_requests: list[ImpactRequest]
+    counts: dict[str, int]
 
 
 def _escape_ilike(term: str) -> str:
@@ -219,4 +243,130 @@ def get_graph(
     return GraphResponse(
         nodes=[GraphNode(**row) for row in node_rows],
         edges=[GraphEdge(**row) for row in edge_rows],
+    )
+
+
+@router.get("/datasets/{dataset_id}/impact", response_model=DatasetImpactResponse)
+def get_dataset_impact(
+    dataset_id: str = Path(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$"),
+    user: AuthenticatedUser = Depends(require_role("owner", "auditor")),
+    db: psycopg.Connection = Depends(get_db),
+) -> DatasetImpactResponse:
+    rows = db.execute(
+        """
+        WITH RECURSIVE root AS (
+            SELECT
+                d.id,
+                d.name,
+                d.layer,
+                d.sensitivity,
+                d.description,
+                d.row_count_approx,
+                d.last_updated,
+                ARRAY(
+                    SELECT o.person_name
+                    FROM dataset_owners o
+                    WHERE o.dataset_id = d.id
+                    ORDER BY o.person_name
+                ) AS owners,
+                EXISTS (
+                    SELECT 1
+                    FROM dataset_owners o
+                    WHERE o.dataset_id = d.id AND o.person_name = %s
+                ) AS is_owner
+            FROM datasets d
+            WHERE d.id = %s
+        ), walk(dataset_id, depth, visited) AS (
+            SELECT root.id, 0, ARRAY[root.id]::text[]
+            FROM root
+            UNION
+            SELECT edge.target_id, walk.depth + 1, walk.visited || edge.target_id
+            FROM walk
+            JOIN edges edge ON edge.source_id = walk.dataset_id
+            WHERE NOT edge.target_id = ANY(walk.visited)
+        ), downstream AS (
+            SELECT dataset_id, MIN(depth)::integer AS depth
+            FROM walk
+            WHERE depth > 0
+            GROUP BY dataset_id
+        ), targets AS (
+            SELECT root.id AS dataset_id, 0 AS depth, true AS is_root
+            FROM root
+            UNION ALL
+            SELECT downstream.dataset_id, downstream.depth, false AS is_root
+            FROM downstream
+        )
+        SELECT
+            root.id,
+            root.name,
+            root.layer,
+            root.sensitivity,
+            root.description,
+            root.row_count_approx,
+            root.last_updated,
+            root.owners,
+            root.is_owner,
+            targets.dataset_id AS target_id,
+            targets.depth,
+            targets.is_root,
+            target_dataset.id AS downstream_id,
+            target_dataset.name AS downstream_name,
+            target_dataset.layer AS downstream_layer,
+            target_dataset.sensitivity AS downstream_sensitivity,
+            request.id AS request_id,
+            request.dataset_id AS request_dataset_id,
+            consumer.username AS consumer,
+            request.granted_days,
+            request.expires_at
+        FROM root
+        JOIN targets ON true
+        JOIN datasets target_dataset ON target_dataset.id = targets.dataset_id
+        LEFT JOIN access_requests request
+            ON request.dataset_id = targets.dataset_id
+            AND request.status = 'approved'
+            AND request.expires_at > now()
+        LEFT JOIN users consumer ON consumer.id = request.consumer_id
+        ORDER BY targets.is_root DESC, targets.depth, targets.dataset_id, request.id
+        """,
+        (user.id, dataset_id),
+    ).fetchall()
+
+    if not rows:
+        raise ApiError(404, "NOT_FOUND", "Dataset not found")
+    if user.role == "owner" and not rows[0]["is_owner"]:
+        raise ApiError(403, "FORBIDDEN", "You are not an owner of this dataset")
+
+    dataset = DatasetItem(
+        **{field: rows[0][field] for field in DatasetItem.model_fields}
+    )
+    downstream_by_id: dict[str, ImpactDownstream] = {}
+    requests_by_id: dict[UUID, ImpactRequest] = {}
+    for row in rows:
+        if not row["is_root"]:
+            downstream_by_id[row["downstream_id"]] = ImpactDownstream(
+                id=row["downstream_id"],
+                name=row["downstream_name"],
+                layer=row["downstream_layer"],
+                sensitivity=row["downstream_sensitivity"],
+                depth=row["depth"],
+            )
+        if row["request_id"] is not None:
+            requests_by_id[row["request_id"]] = ImpactRequest(
+                id=row["request_id"],
+                dataset_id=row["request_dataset_id"],
+                consumer=row["consumer"],
+                granted_days=row["granted_days"],
+                expires_at=row["expires_at"],
+            )
+
+    downstream = sorted(downstream_by_id.values(), key=lambda item: (item.depth, item.id))
+    affected_requests = sorted(requests_by_id.values(), key=lambda item: str(item.id))
+    return DatasetImpactResponse(
+        dataset=dataset,
+        downstream=downstream,
+        affected_requests=affected_requests,
+        counts={
+            "downstream": len(downstream),
+            "affected_requests": len(affected_requests),
+        },
     )

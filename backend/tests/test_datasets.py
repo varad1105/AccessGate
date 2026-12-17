@@ -1,10 +1,14 @@
 import os
+from datetime import datetime, timedelta, timezone
+import uuid
 
 from fastapi.testclient import TestClient
 import psycopg
+from psycopg.rows import dict_row
 import pytest
 
 from app.config import get_database_url
+from app.database import get_db, open_app_connection
 from app.main import app
 from app.rate_limit import login_rate_limiter
 from app.seed import DEMO_PASSWORD, load_graph, main as seed_database
@@ -192,3 +196,125 @@ def test_dataset_search_indexes_exist() -> None:
     assert ("datasets_name_trgm_idx" in indexes and "datasets_description_trgm_idx" in indexes) or (
         "datasets_name_lower_idx" in indexes and "datasets_description_lower_idx" in indexes
     )
+
+
+def test_dataset_impact_is_cycle_safe_and_uses_constant_queries() -> None:
+    with psycopg.connect(get_database_url()) as connection:
+        pair = connection.execute(
+            """
+            SELECT d.id, edge.target_id
+            FROM datasets d
+            JOIN dataset_owners owner ON owner.dataset_id = d.id
+            JOIN edges edge ON edge.source_id = d.id
+            WHERE owner.person_name = 'anna'
+            ORDER BY d.id, edge.target_id
+            LIMIT 1
+            """
+        ).fetchone()
+        assert pair is not None
+        dataset_id, downstream_id = pair
+        cycle_added = connection.execute(
+            """
+            INSERT INTO edges (source_id, target_id) VALUES (%s, %s)
+            ON CONFLICT DO NOTHING
+            RETURNING source_id
+            """,
+            (downstream_id, dataset_id),
+        ).fetchone() is not None
+
+        active_ids = [str(uuid.uuid4()), str(uuid.uuid4())]
+        expired_id = str(uuid.uuid4())
+        pending_id = str(uuid.uuid4())
+        future_expiry = datetime.now(timezone.utc) + timedelta(days=1)
+        past_expiry = datetime.now(timezone.utc) - timedelta(days=1)
+        connection.execute(
+            """
+            INSERT INTO access_requests
+                (id, dataset_id, consumer_id, purpose, requested_days, granted_days, status, expires_at)
+            VALUES
+                (%s, %s, 'c1', 'Impact root active request purpose', 7, 3, 'approved', %s),
+                (%s, %s, 'c2', 'Impact downstream active purpose', 7, 2, 'approved', %s),
+                (%s, %s, 'c1', 'Impact expired request purpose', 7, 3, 'approved', %s),
+                (%s, %s, 'c2', 'Impact pending request purpose', 7, NULL, 'pending', NULL)
+            """,
+            (
+                active_ids[0], dataset_id, future_expiry,
+                active_ids[1], downstream_id, future_expiry,
+                expired_id, downstream_id, past_expiry,
+                pending_id, dataset_id,
+            ),
+        )
+        connection.commit()
+
+    client = TestClient(app)
+    _login(client, "anna")
+    statements: list[str] = []
+
+    class CountingConnection:
+        def __init__(self, connection: psycopg.Connection) -> None:
+            self.connection = connection
+
+        def execute(self, query: str, params: object = (), **kwargs: object) -> object:
+            statements.append(query)
+            return self.connection.execute(query, params, **kwargs)
+
+    def counted_db():
+        with open_app_connection() as connection:
+            yield CountingConnection(connection)
+
+    app.dependency_overrides[get_db] = counted_db
+    try:
+        response = client.get(f"/api/datasets/{dataset_id}/impact")
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        with psycopg.connect(get_database_url()) as connection:
+            connection.execute("DELETE FROM access_requests WHERE id = ANY(%s)",
+                               ([*active_ids, expired_id, pending_id],))
+            if cycle_added:
+                connection.execute(
+                    "DELETE FROM edges WHERE source_id = %s AND target_id = %s",
+                    (downstream_id, dataset_id),
+                )
+            connection.commit()
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["dataset"]["id"] == dataset_id
+    assert dataset_id not in {item["id"] for item in body["downstream"]}
+    assert downstream_id in {item["id"] for item in body["downstream"]}
+    assert {item["id"] for item in body["affected_requests"]} == set(active_ids)
+    assert body["counts"] == {
+        "downstream": len(body["downstream"]),
+        "affected_requests": 2,
+    }
+    assert 2 <= len(statements) <= 3
+    assert sum("WITH RECURSIVE" in statement.upper() for statement in statements) == 1
+
+
+def test_dataset_impact_is_limited_to_owners_and_auditors() -> None:
+    with psycopg.connect(get_database_url()) as connection:
+        dataset_id = connection.execute(
+            """
+            SELECT d.id FROM datasets d
+            WHERE NOT EXISTS (
+                SELECT 1 FROM dataset_owners owner
+                WHERE owner.dataset_id = d.id AND owner.person_name = 'anna'
+            )
+            ORDER BY d.id LIMIT 1
+            """
+        ).fetchone()[0]
+
+    owner_client = TestClient(app)
+    _login(owner_client, "anna")
+    not_owned = owner_client.get(f"/api/datasets/{dataset_id}/impact")
+    assert not_owned.status_code == 403
+
+    consumer_client = TestClient(app)
+    _login(consumer_client, "c1")
+    forbidden = consumer_client.get(f"/api/datasets/{dataset_id}/impact")
+    assert forbidden.status_code == 403
+
+    auditor_client = TestClient(app)
+    _login(auditor_client, "aud")
+    allowed = auditor_client.get(f"/api/datasets/{dataset_id}/impact")
+    assert allowed.status_code == 200
