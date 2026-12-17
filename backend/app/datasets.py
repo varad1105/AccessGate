@@ -315,7 +315,7 @@ def get_dataset_impact(
             target_dataset.sensitivity AS downstream_sensitivity,
             request.id AS request_id,
             request.dataset_id AS request_dataset_id,
-            consumer.username AS consumer,
+            consumer.display_name AS consumer,
             request.granted_days,
             request.expires_at
         FROM root

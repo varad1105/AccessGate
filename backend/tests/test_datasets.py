@@ -4,7 +4,6 @@ import uuid
 
 from fastapi.testclient import TestClient
 import psycopg
-from psycopg.rows import dict_row
 import pytest
 
 from app.config import get_database_url
@@ -268,8 +267,17 @@ def test_dataset_impact_is_cycle_safe_and_uses_constant_queries() -> None:
     finally:
         app.dependency_overrides.pop(get_db, None)
         with psycopg.connect(get_database_url()) as connection:
-            connection.execute("DELETE FROM access_requests WHERE id = ANY(%s)",
-                               ([*active_ids, expired_id, pending_id],))
+            fixture_ids = [*active_ids, expired_id, pending_id]
+            connection.execute(
+                "UPDATE access_requests SET status = 'denied', granted_days = NULL "
+                "WHERE id = ANY(%s) AND status = 'pending'",
+                (fixture_ids,),
+            )
+            connection.execute(
+                "UPDATE access_requests SET status = 'revoked' "
+                "WHERE id = ANY(%s) AND status = 'approved'",
+                (fixture_ids,),
+            )
             if cycle_added:
                 connection.execute(
                     "DELETE FROM edges WHERE source_id = %s AND target_id = %s",
@@ -283,11 +291,15 @@ def test_dataset_impact_is_cycle_safe_and_uses_constant_queries() -> None:
     assert dataset_id not in {item["id"] for item in body["downstream"]}
     assert downstream_id in {item["id"] for item in body["downstream"]}
     assert {item["id"] for item in body["affected_requests"]} == set(active_ids)
+    assert {item["consumer"] for item in body["affected_requests"]} == {
+        "Consumer 1",
+        "Consumer 2",
+    }
     assert body["counts"] == {
         "downstream": len(body["downstream"]),
         "affected_requests": 2,
     }
-    assert 2 <= len(statements) <= 3
+    assert len(statements) == 2
     assert sum("WITH RECURSIVE" in statement.upper() for statement in statements) == 1
 
 
