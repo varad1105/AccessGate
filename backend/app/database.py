@@ -1,8 +1,17 @@
+from collections.abc import Iterator
 from pathlib import Path
 
 import psycopg
+from psycopg.rows import dict_row
+
+from app.config import get_database_url
 
 MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "migrations"
+
+
+def get_db() -> Iterator[psycopg.Connection]:
+    with psycopg.connect(get_database_url(), row_factory=dict_row) as connection:
+        yield connection
 
 
 def apply_migrations(connection: psycopg.Connection) -> None:
