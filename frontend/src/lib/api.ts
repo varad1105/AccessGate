@@ -18,6 +18,12 @@ export class ApiError extends Error {
   }
 }
 
+let serverClockOffsetMs = 0;
+
+export function getServerTimeMs(): number {
+  return Date.now() + serverClockOffsetMs;
+}
+
 export async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers = new Headers(options.headers);
   headers.set("Accept", "application/json");
@@ -30,6 +36,11 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
     headers,
     credentials: "include",
   });
+  const serverDate = response.headers.get("Date");
+  if (serverDate) {
+    const serverTime = Date.parse(serverDate);
+    if (Number.isFinite(serverTime)) serverClockOffsetMs = serverTime - Date.now();
+  }
   const contentType = response.headers.get("content-type") ?? "";
   const body: unknown = contentType.includes("application/json")
     ? await response.json()

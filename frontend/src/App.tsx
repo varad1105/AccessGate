@@ -63,6 +63,7 @@ function ProtectedRoute({ roles }: { roles: Role[] }) {
 
 function ConsoleLayout() {
   const { user, logout } = useAuth();
+  const navigate = useNavigate();
   const stream = useContext(LiveStatusContext);
   const nav = user?.role === "owner"
     ? [["/datasets", "Datasets"], ["/inbox", "Inbox"], ["/lineage", "Lineage"], ["/audit", "Audit"]]
@@ -72,6 +73,7 @@ function ConsoleLayout() {
 
   async function signOut() {
     await logout();
+    navigate("/login", { replace: true, state: null });
     notifyToast("You have signed out.");
   }
 

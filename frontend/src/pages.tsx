@@ -5,6 +5,7 @@ import { ArrowDownRight, ArrowRight, Database, LockKeyhole, Search } from "lucid
 
 import { useAuth, type Role } from "./auth/AuthProvider";
 import { ConflictBanner, EmptyState, ErrorState, LoadingSkeleton, notifyToast } from "./components/feedback";
+import { ConsumerDatasetsPage, ConsumerRequestsPage } from "./consumerPages";
 import { apiRequest } from "./lib/api";
 
 interface Dataset {
@@ -107,32 +108,7 @@ export function LoginPage({ roleHome }: { roleHome: Record<Role, string> }) {
 }
 
 export function DatasetsPage() {
-  const [search, setSearch] = useState("");
-  const query = useQuery({
-    queryKey: ["datasets", search],
-    queryFn: () => apiRequest<DatasetList>(`/api/datasets?page_size=100${search ? `&q=${encodeURIComponent(search)}` : ""}`),
-  });
-
-  return (
-    <>
-      <PageHeading eyebrow="DATA CATALOG" title="Datasets" detail="Browse the data assets available in this space." />
-      <div className="toolbar">
-        <label className="search-field"><Search size={17} aria-hidden="true" /><span className="sr-only">Search datasets</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search datasets" /></label>
-        <span className="result-count">{query.data ? `${query.data.total} datasets` : "Catalog"}</span>
-      </div>
-      <QueryFeedback query={query} />
-      {query.data && (query.data.items.length ? (
-        <div className="data-list" role="list">
-          {query.data.items.map((dataset) => <Link className="data-row" role="listitem" to={`/datasets/${dataset.id}`} key={dataset.id}>
-            <span className="row-icon"><Database size={18} aria-hidden="true" /></span>
-            <span className="row-main"><strong>{dataset.name}</strong><small>{dataset.id} · {dataset.layer} · {dataset.sensitivity}</small></span>
-            <span className="row-meta">{dataset.row_count_approx.toLocaleString()} rows</span>
-            <ArrowRight className="row-arrow" size={17} aria-hidden="true" />
-          </Link>)}
-        </div>
-      ) : <EmptyState title="No datasets found" detail="Try another name or description." />)}
-    </>
-  );
+  return <ConsumerDatasetsPage />;
 }
 
 export function DatasetDetailPage() {
@@ -155,35 +131,31 @@ export function DatasetDetailPage() {
 }
 
 export function RequestsPage({ mode }: { mode: "mine" | "inbox" }) {
+  if (mode === "mine") return <ConsumerRequestsPage />;
+  return <OwnerInboxPage />;
+}
+
+function OwnerInboxPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const status = mode === "inbox" ? searchParams.get("status") ?? "pending" : "";
-  const params = new URLSearchParams({ page_size: "100" });
-  if (status) params.set("status", status);
+  const status = searchParams.get("status") ?? "pending";
   const query = useQuery({
-    queryKey: [mode === "inbox" ? "inbox" : "requests", status],
-    queryFn: () => apiRequest<RequestList>(`/api/requests?${params.toString()}`),
+    queryKey: ["inbox", status],
+    queryFn: () => apiRequest<RequestList>(`/api/requests?${new URLSearchParams({ status, page_size: "100" })}`),
   });
-  const title = mode === "inbox" ? "Request inbox" : "My requests";
 
   return <>
-    <PageHeading eyebrow={mode === "inbox" ? "OWNER WORKSPACE" : "CONSUMER WORKSPACE"} title={title} detail={mode === "inbox" ? "Review requests for datasets you own." : "Track decisions and access periods for your requests."} />
-    {mode === "inbox" && <div className="filter-bar" aria-label="Request status filter">
+    <PageHeading eyebrow="OWNER WORKSPACE" title="Request inbox" detail="Review requests for datasets you own." />
+    <div className="filter-bar" aria-label="Request status filter">
       {["pending", "approved", "denied"].map((value) => <button key={value} className={`filter-button ${status === value ? "selected" : ""}`} type="button" onClick={() => setSearchParams({ status: value })}>{value}</button>)}
-    </div>}
+    </div>
     <QueryFeedback query={query} />
     {query.data && (query.data.items.length ? <div className="data-list" role="list">
-      {query.data.items.map((request) => {
-        const row = <>
-          <span className="row-main"><strong>{request.dataset_name}</strong><small>{mode === "inbox" ? request.consumer_name : request.purpose}</small></span>
-          <span className="request-days">{request.granted_days ?? request.requested_days} days</span>
-          <StateTag value={request.status} />
-          {mode === "mine" && <ArrowRight className="row-arrow" size={17} aria-hidden="true" />}
-        </>;
-        return mode === "mine"
-          ? <Link className="data-row request-row" role="listitem" to={`/my-requests/${request.id}`} key={request.id}>{row}</Link>
-          : <div className="data-row request-row" role="listitem" key={request.id}>{row}</div>;
-      })}
-    </div> : <EmptyState title={mode === "inbox" ? "Inbox is clear" : "No requests yet"} detail={mode === "inbox" ? "There are no requests in this status." : "Requests you create will be listed here."} />)}
+      {query.data.items.map((request) => <div className="data-row request-row" role="listitem" key={request.id}>
+        <span className="row-main"><strong>{request.dataset_name}</strong><small>{request.consumer_name}</small></span>
+        <span className="request-days">{request.granted_days ?? request.requested_days} days</span>
+        <StateTag value={request.status} />
+      </div>)}
+    </div> : <EmptyState title="Inbox is clear" detail="There are no requests in this status." />)}
   </>;
 }
 

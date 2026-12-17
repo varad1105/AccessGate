@@ -3,6 +3,13 @@ import { useQueryClient } from "@tanstack/react-query";
 
 export type EventConnectionStatus = "connected" | "reconnecting";
 
+interface RequestEventPayload {
+  request_id: string;
+  dataset_id: string;
+  status: string;
+  granted_days: number | null;
+}
+
 const requestEventTypes = [
   "request.created",
   "request.approved",
@@ -42,6 +49,22 @@ export function useEventStream(enabled: boolean) {
     const trackEvent = (event: Event) => {
       const message = event as MessageEvent<string>;
       if (message.lastEventId) setLastEventId(message.lastEventId);
+      try {
+        const eventData = JSON.parse(message.data) as {
+          id: number;
+          type: string;
+          payload: RequestEventPayload;
+        };
+        window.dispatchEvent(new CustomEvent("accessgate:request-event", {
+          detail: {
+            id: eventData.id,
+            type: eventData.type,
+            ...eventData.payload,
+          },
+        }));
+      } catch {
+        // Ignore malformed event data and continue the live stream.
+      }
       refreshRequestViews();
     };
     for (const eventType of requestEventTypes) {
