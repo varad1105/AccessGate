@@ -1,0 +1,10 @@
+{
+  "name": "accessgate",
+  "private": true,
+  "scripts": {
+    "e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "latest"
+  }
+}
