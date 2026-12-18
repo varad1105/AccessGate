@@ -2,6 +2,8 @@
 
 Role-based data-space access control console built with **FastAPI + PostgreSQL** and **React + Vite + TypeScript**. Supports atomic race-safe approval workflows, immutable PostgreSQL audit logging, live SSE updates with replay, and Cytoscape.js dataset lineage visualization.
 
+> Full usage guide, problem statement, roles, and architecture overview: [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md)
+
 ## Quick Start (Local)
 
 ```bash
