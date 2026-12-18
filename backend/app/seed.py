@@ -1,5 +1,7 @@
 import json
+import logging
 import os
+import time
 from pathlib import Path
 from typing import Any
 
@@ -7,6 +9,9 @@ import psycopg
 from argon2 import PasswordHasher
 
 from app.database import apply_migrations
+
+logger = logging.getLogger("uvicorn.error")
+SEED_LOCK_KEY = 735014221
 
 GRAPH_FILE = Path(__file__).resolve().parent.parent / "data" / "graph.json"
 EXPECTED_NODE_COUNT = 300
@@ -55,25 +60,28 @@ def load_graph() -> dict[str, Any]:
 
 
 def seed_graph(connection: psycopg.Connection, graph: dict[str, Any], password: str) -> None:
-    password_hasher = PasswordHasher()
-    for user_id, username, role, display_name in SEED_USERS:
-        connection.execute(
-            "INSERT INTO users (id, username, password_hash, role, display_name) "
-            "VALUES (%s, %s, %s, %s, %s) "
-            "ON CONFLICT (id) DO UPDATE SET username = EXCLUDED.username, "
-            "password_hash = EXCLUDED.password_hash, role = EXCLUDED.role, "
-            "display_name = EXCLUDED.display_name",
-            (user_id, username, password_hasher.hash(password), role, display_name),
-        )
+    # All demo accounts share SEED_PASSWORD; hash once and batch writes to keep startup fast.
+    password_hash = PasswordHasher().hash(password)
+    connection.executemany(
+        "INSERT INTO users (id, username, password_hash, role, display_name) "
+        "VALUES (%s, %s, %s, %s, %s) "
+        "ON CONFLICT (id) DO UPDATE SET username = EXCLUDED.username, "
+        "password_hash = EXCLUDED.password_hash, role = EXCLUDED.role, "
+        "display_name = EXCLUDED.display_name",
+        [
+            (user_id, username, password_hash, role, display_name)
+            for user_id, username, role, display_name in SEED_USERS
+        ],
+    )
 
-    for node in graph["nodes"]:
-        connection.execute(
-            "INSERT INTO datasets "
-            "(id, name, layer, sensitivity, description, row_count_approx, last_updated) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s) "
-            "ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, layer = EXCLUDED.layer, "
-            "sensitivity = EXCLUDED.sensitivity, description = EXCLUDED.description, "
-            "row_count_approx = EXCLUDED.row_count_approx, last_updated = EXCLUDED.last_updated",
+    connection.executemany(
+        "INSERT INTO datasets "
+        "(id, name, layer, sensitivity, description, row_count_approx, last_updated) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s) "
+        "ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, layer = EXCLUDED.layer, "
+        "sensitivity = EXCLUDED.sensitivity, description = EXCLUDED.description, "
+        "row_count_approx = EXCLUDED.row_count_approx, last_updated = EXCLUDED.last_updated",
+        [
             (
                 node["id"],
                 node["name"],
@@ -82,34 +90,67 @@ def seed_graph(connection: psycopg.Connection, graph: dict[str, Any], password: 
                 node["description"],
                 node["row_count_approx"],
                 node["last_updated"],
-            ),
-        )
+            )
+            for node in graph["nodes"]
+        ],
+    )
 
     connection.execute("DELETE FROM dataset_owners")
     connection.execute("DELETE FROM edges")
-    for node in graph["nodes"]:
-        for person_name in node["owner_team"]:
-            connection.execute(
-                "INSERT INTO dataset_owners (dataset_id, person_name) VALUES (%s, %s)",
-                (node["id"], person_name),
-            )
-    for edge in graph["edges"]:
-        connection.execute(
-            "INSERT INTO edges (source_id, target_id) VALUES (%s, %s)",
-            (edge["source"], edge["target"]),
-        )
+    connection.executemany(
+        "INSERT INTO dataset_owners (dataset_id, person_name) VALUES (%s, %s)",
+        [
+            (node["id"], person_name)
+            for node in graph["nodes"]
+            for person_name in node["owner_team"]
+        ],
+    )
+    connection.executemany(
+        "INSERT INTO edges (source_id, target_id) VALUES (%s, %s)",
+        [(edge["source"], edge["target"]) for edge in graph["edges"]],
+    )
 
 
 def main() -> None:
+    started_at = time.perf_counter()
+    logger.info("[startup] database initialization started")
+    graph_started_at = time.perf_counter()
     graph = load_graph()
+    logger.info(
+        "[startup] graph loaded and validated in %.3fs",
+        time.perf_counter() - graph_started_at,
+    )
     password = os.environ.get("SEED_PASSWORD", DEMO_PASSWORD)
     if not password:
         raise ValueError("SEED_PASSWORD must not be empty")
 
+    connect_started_at = time.perf_counter()
     with psycopg.connect(os.environ["DATABASE_URL"]) as connection:
-        apply_migrations(connection)
-        seed_graph(connection, graph, password)
+        # Serialize bootstrap when multiple instances start against the same database.
+        connection.execute("SELECT pg_advisory_xact_lock(%s)", (SEED_LOCK_KEY,))
+        logger.info(
+            "[startup] database connected in %.3fs",
+            time.perf_counter() - connect_started_at,
+        )
 
+        migrations_started_at = time.perf_counter()
+        apply_migrations(connection)
+        logger.info(
+            "[startup] migrations checked/applied in %.3fs",
+            time.perf_counter() - migrations_started_at,
+        )
+
+        seed_started_at = time.perf_counter()
+        seed_graph(connection, graph, password)
+        logger.info(
+            "[startup] seed data upserted in %.3fs",
+            time.perf_counter() - seed_started_at,
+        )
+
+    logger.info(
+        "[startup] database initialization finished in %.3fs",
+        time.perf_counter() - started_at,
+    )
     print(
         f"Seeded {len(SEED_USERS)} users, {len(graph['nodes'])} datasets, "
         f"{len(graph['edges'])} edges"
