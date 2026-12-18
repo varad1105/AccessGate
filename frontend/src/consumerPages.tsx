@@ -5,6 +5,7 @@ import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronUp, Clock3, Database,
 
 import { useAuth } from "./auth/AuthProvider";
 import { ConflictBanner, EmptyState, ErrorState, LoadingSkeleton, notifyToast } from "./components/feedback";
+import { useDialogFocus } from "./hooks/useDialogFocus";
 import { apiRequest, ApiError, getServerTimeMs } from "./lib/api";
 
 interface Dataset {
@@ -140,7 +141,9 @@ function RequestAccessDialog({
   const [serverError, setServerError] = useState("");
   const [duplicate, setDuplicate] = useState(false);
   const [sending, setSending] = useState(false);
+  const dialogRef = useRef<HTMLElement>(null);
   const purposeLength = Array.from(purpose).length;
+  useDialogFocus(dialogRef, { onClose: sending ? undefined : onClose });
 
   function updatePurpose(value: string) {
     setPurpose(value);
@@ -190,10 +193,10 @@ function RequestAccessDialog({
 
   return (
     <div className="request-dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !sending) onClose(); }}>
-      <section className="request-dialog" role="dialog" aria-modal="true" aria-labelledby="request-dialog-title">
+      <section className="request-dialog" ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="request-dialog-title">
         <header className="request-dialog-header">
           <div><p className="eyebrow">NEW ACCESS REQUEST</p><h2 id="request-dialog-title">{dataset.name}</h2><p>{dataset.id} / {dataset.sensitivity}</p></div>
-          <button className="icon-button" type="button" aria-label="Close request form" onClick={onClose} disabled={sending}><X size={19} /></button>
+          <button className="icon-button" type="button" aria-label="Close request form" onClick={onClose} disabled={sending}><X size={19} aria-hidden="true" /></button>
         </header>
         {duplicate && <div className="duplicate-message" role="alert"><Check size={17} aria-hidden="true" /><span>You already have an active request for this dataset. Check <Link to="/my-requests" onClick={onClose}>My requests</Link>.</span></div>}
         {serverError && <p className="form-error" role="alert">{serverError}</p>}
@@ -203,6 +206,7 @@ function RequestAccessDialog({
             id="request-purpose"
             rows={4}
             maxLength={2000}
+            data-autofocus
             value={purpose}
             aria-invalid={Boolean(touched.purpose && fieldErrors.purpose)}
             aria-describedby="purpose-count purpose-error"

@@ -28,7 +28,22 @@ interface AuditList {
 }
 
 const STATES = ["pending", "approved", "denied", "revoked", "expired"];
+const FROM_STATES = ["created", ...STATES];
 const PAGE_SIZE = 25;
+
+function isoToLocalInput(value: string): string {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (part: number) => String(part).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function localInputToIso(value: string): string {
+  if (!value) return "";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "" : date.toISOString();
+}
 
 export function AuditPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -97,6 +112,15 @@ export function AuditPage() {
   const totalPages = Math.max(1, Math.ceil((query.data?.total ?? 0) / PAGE_SIZE));
   const csvUrl = `/api/audit.csv${filterParams.toString() ? `?${filterParams.toString()}` : ""}`;
 
+  function downloadCsv() {
+    const anchor = document.createElement("a");
+    anchor.href = csvUrl;
+    anchor.download = "audit.csv";
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+  }
+
   return (
     <>
       <div className="page-heading">
@@ -122,7 +146,7 @@ export function AuditPage() {
           From state
           <select value={fromState} onChange={(e) => updateFilter("from_state", e.target.value)}>
             <option value="">Any</option>
-            {STATES.map((state) => (
+            {FROM_STATES.map((state) => (
               <option key={state} value={state}>{state}</option>
             ))}
           </select>
@@ -140,20 +164,16 @@ export function AuditPage() {
           From
           <input
             type="datetime-local"
-            value={from.slice(0, 16)}
-            onChange={(e) =>
-              updateFilter("from", e.target.value ? new Date(e.target.value).toISOString() : "")
-            }
+            value={isoToLocalInput(from)}
+            onChange={(e) => updateFilter("from", localInputToIso(e.target.value))}
           />
         </label>
         <label>
           To
           <input
             type="datetime-local"
-            value={to.slice(0, 16)}
-            onChange={(e) =>
-              updateFilter("to", e.target.value ? new Date(e.target.value).toISOString() : "")
-            }
+            value={isoToLocalInput(to)}
+            onChange={(e) => updateFilter("to", localInputToIso(e.target.value))}
           />
         </label>
         <label>
@@ -172,9 +192,9 @@ export function AuditPage() {
             placeholder="Full UUID"
           />
         </label>
-        <a className="button button-secondary" href={csvUrl} download="audit.csv">
+        <button className="button button-secondary" type="button" onClick={downloadCsv}>
           Export CSV
-        </a>
+        </button>
       </form>
 
       {query.isPending && <LoadingSkeleton rows={5} />}

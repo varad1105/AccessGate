@@ -74,6 +74,39 @@ test("consumer filters the catalog and gets inline request validation", async ({
   await expect(page.getByText("Choose a whole number from 1 to 90 days.")).toBeVisible();
 });
 
+test("consumer visiting audit sees the not allowed page", async ({ page }) => {
+  await page.goto("/login");
+  await page.getByLabel("Username").fill("c1");
+  await page.getByLabel("Password").fill("AccessGateDemo123!");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/datasets$/);
+  await page.goto("/audit");
+  await expect(page.getByRole("heading", { name: "Not allowed" })).toBeVisible();
+});
+
+test("auditor filters the timeline in the URL and exports CSV", async ({ page }) => {
+  await page.goto("/login");
+  await page.getByLabel("Username").fill("aud");
+  await page.getByLabel("Password").fill("AccessGateDemo123!");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/audit$/);
+  await expect(page.getByRole("heading", { name: "Audit log" })).toBeVisible();
+
+  await page.getByLabel("Actor").fill("anna");
+  await page.getByLabel("From state").selectOption("pending");
+  await page.getByLabel("To state").selectOption("approved");
+  await page.getByLabel("Dataset").fill("n0008");
+  await expect(page).toHaveURL(/actor=anna/);
+  await expect(page).toHaveURL(/from_state=pending/);
+  await expect(page).toHaveURL(/to_state=approved/);
+  await expect(page).toHaveURL(/dataset=n0008/);
+
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export CSV" }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe("audit.csv");
+});
+
 test("bulk inbox reconciles each result and keeps failed rows selected", async ({ page }) => {
   const rows = [pendingRequest(1), pendingRequest(2), pendingRequest(3)];
   await page.route("**/api/requests?*", async (route) => {

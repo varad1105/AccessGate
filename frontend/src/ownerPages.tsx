@@ -5,6 +5,7 @@ import { ArrowRight, ChevronDown, ChevronUp, LoaderCircle } from "lucide-react";
 
 import { useAuth } from "./auth/AuthProvider";
 import { ConflictBanner, EmptyState, ErrorState, LoadingSkeleton, notifyToast } from "./components/feedback";
+import { useDialogFocus } from "./hooks/useDialogFocus";
 import { apiRequest, ApiError } from "./lib/api";
 
 const MAX_SELECTED = 50;
@@ -122,7 +123,9 @@ function BulkDecisionDialog({
   const [reason, setReason] = useState("");
   const [grantedDays, setGrantedDays] = useState("");
   const [error, setError] = useState("");
+  const dialogRef = useRef<HTMLElement>(null);
   const isApprove = action === "approve";
+  useDialogFocus(dialogRef, { onClose: sending ? undefined : onCancel });
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -139,23 +142,31 @@ function BulkDecisionDialog({
 
   return (
     <div className="dialog-backdrop">
-      <section className="dialog owner-action-dialog" role="dialog" aria-modal="true" aria-labelledby="bulk-action-title">
+      <section className="dialog owner-action-dialog" ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="bulk-action-title">
         <p className="eyebrow">BULK DECISION</p>
         <h2 id="bulk-action-title">{isApprove ? "Approve" : "Deny"} {count} requests</h2>
         {isApprove && <p className="bulk-hint">Each request receives min(granted days, that request's requested days). Leave blank to use each request's requested duration.</p>}
-        <form className="form-stack" onSubmit={submit}>
+        <form className="form-stack" onSubmit={submit} noValidate>
           <label htmlFor="bulk-reason">Reason {isApprove ? "(optional)" : "(required)"}</label>
-          <textarea id="bulk-reason" rows={3} value={reason} onChange={(event) => setReason(event.target.value)} />
+          <textarea
+            id="bulk-reason"
+            rows={3}
+            data-autofocus
+            value={reason}
+            aria-invalid={Boolean(error)}
+            aria-describedby={error ? "bulk-decision-error" : undefined}
+            onChange={(event) => setReason(event.target.value)}
+          />
           {isApprove && <>
             <label htmlFor="bulk-granted-days">Granted days (optional)</label>
             <div className="day-stepper">
               <button type="button" aria-label="Decrease granted days" disabled={!grantedDays || Number(grantedDays) <= 1} onClick={() => setGrantedDays(String(Math.max(1, Number(grantedDays || 1) - 1)))}><ChevronDown size={18} /></button>
-              <input id="bulk-granted-days" type="number" min={1} max={90} step={1} placeholder="Requested days" value={grantedDays} onChange={(event) => setGrantedDays(event.target.value)} />
+              <input id="bulk-granted-days" type="number" min={1} max={90} step={1} placeholder="Requested days" value={grantedDays} aria-invalid={Boolean(error)} aria-describedby={error ? "bulk-decision-error" : undefined} onChange={(event) => setGrantedDays(event.target.value)} />
               <button type="button" aria-label="Increase granted days" disabled={Number(grantedDays) >= 90} onClick={() => setGrantedDays(String(Math.min(90, Number(grantedDays || 0) + 1)))}><ChevronUp size={18} /></button>
               <span>days</span>
             </div>
           </>}
-          {error && <p className="form-error" role="alert">{error}</p>}
+          {error && <p className="form-error" id="bulk-decision-error" role="alert">{error}</p>}
           <div className="dialog-actions">
             <button className="button button-secondary" type="button" onClick={onCancel} disabled={sending}>Cancel</button>
             <button className="button button-primary" type="submit" disabled={sending || (!isApprove && !reason.trim())}>
@@ -170,17 +181,14 @@ function BulkDecisionDialog({
 }
 
 function BulkResultDialog({ summary, onClose }: { summary: BulkSummary; onClose: () => void }) {
-  const headingRef = useRef<HTMLHeadingElement>(null);
-
-  useEffect(() => {
-    headingRef.current?.focus();
-  }, []);
+  const dialogRef = useRef<HTMLElement>(null);
+  useDialogFocus(dialogRef, { onClose });
 
   return (
     <div className="dialog-backdrop">
-      <section className="dialog bulk-result-dialog" role="dialog" aria-modal="true" aria-labelledby="bulk-result-title">
+      <section className="dialog bulk-result-dialog" ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="bulk-result-title">
         <p className="eyebrow">BULK DECISION COMPLETE</p>
-        <h2 id="bulk-result-title" ref={headingRef} tabIndex={-1}>Results</h2>
+        <h2 id="bulk-result-title" data-autofocus tabIndex={-1}>Results</h2>
         <p className="bulk-result-counts"><strong>{summary.succeeded} succeeded</strong><span>{summary.failed.length} failed</span></p>
         {summary.failed.length > 0 && <div className="bulk-failures">
           <h3>Requests to review</h3>
@@ -437,7 +445,9 @@ function RequestDecisionDialog({
   const [reason, setReason] = useState("");
   const [grantedDays, setGrantedDays] = useState("");
   const [error, setError] = useState("");
+  const dialogRef = useRef<HTMLElement>(null);
   const grantError = Boolean(grantedDays) && (!Number.isInteger(Number(grantedDays)) || Number(grantedDays) < 1 || Number(grantedDays) > request.requested_days);
+  useDialogFocus(dialogRef, { onClose: sending ? undefined : onCancel });
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -453,17 +463,17 @@ function RequestDecisionDialog({
   }
 
   const title = action === "approve" ? "Approve request" : action === "deny" ? "Deny request" : "Revoke access";
-  return <div className="dialog-backdrop"><section className="dialog owner-action-dialog" role="dialog" aria-modal="true" aria-labelledby="single-decision-title">
+  return <div className="dialog-backdrop"><section className="dialog owner-action-dialog" ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="single-decision-title">
     <p className="eyebrow">{request.dataset_name}</p><h2 id="single-decision-title">{title}</h2>
-    <form className="form-stack" onSubmit={submit}>
+    <form className="form-stack" onSubmit={submit} noValidate>
       {action === "approve" && <>
-        <p className="bulk-hint">Requested duration: {request.requested_days} days. Grant from 1 to {request.requested_days} days.</p>
+        <p className="bulk-hint" id="single-decision-hint">Requested duration: {request.requested_days} days. Grant from 1 to {request.requested_days} days.</p>
         <label htmlFor="single-granted-days">Granted days (optional)</label>
-        <input id="single-granted-days" type="number" min={1} max={request.requested_days} step={1} value={grantedDays} onChange={(event) => setGrantedDays(event.target.value)} placeholder={`${request.requested_days} days`} />
+        <input id="single-granted-days" type="number" min={1} max={request.requested_days} step={1} value={grantedDays} data-autofocus aria-invalid={Boolean(error)} aria-describedby={`single-decision-hint${error ? " single-decision-error" : ""}`} onChange={(event) => setGrantedDays(event.target.value)} placeholder={`${request.requested_days} days`} />
       </>}
       <label htmlFor="single-decision-reason">Reason {action === "approve" ? "(optional)" : "(required)"}</label>
-      <textarea id="single-decision-reason" rows={3} value={reason} onChange={(event) => setReason(event.target.value)} />
-      {error && <p className="form-error" role="alert">{error}</p>}
+      <textarea id="single-decision-reason" rows={3} value={reason} data-autofocus={action !== "approve" ? true : undefined} aria-invalid={Boolean(error)} aria-describedby={error ? "single-decision-error" : undefined} onChange={(event) => setReason(event.target.value)} />
+      {error && <p className="form-error" id="single-decision-error" role="alert">{error}</p>}
       <div className="dialog-actions"><button className="button button-secondary" type="button" onClick={onCancel} disabled={sending}>Cancel</button><button className="button button-primary" type="submit" disabled={sending || (action !== "approve" && !reason.trim())}>{sending ? "Saving…" : title}</button></div>
     </form>
   </section></div>;

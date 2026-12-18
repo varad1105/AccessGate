@@ -327,6 +327,7 @@ a.data-row:hover { background: rgba(255,255,255,.8); }
 }
 
 .lineage-explorer { min-width: 0; }
+.audit-filters > .button { align-self: end; justify-self: start; }
 .lineage-heading { padding-bottom: 18px; }
 .lineage-total { align-self: flex-end; color: var(--muted); font-size: 12px; white-space: nowrap; }
 .lineage-toolbar { display: flex; align-items: center; gap: 9px; margin-bottom: 12px; }

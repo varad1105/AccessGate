@@ -98,9 +98,9 @@ export function LoginPage({ roleHome }: { roleHome: Record<Role, string> }) {
         <h1>Sign in to your workspace.</h1>
         <p className="login-intro">Review data access with the right context and clear ownership.</p>
         <form className="form-stack login-form" onSubmit={submit}>
-          <label>Username<input autoComplete="username" required value={username} onChange={(event) => setUsername(event.target.value)} /></label>
-          <label>Password<input autoComplete="current-password" type="password" required value={password} onChange={(event) => setPassword(event.target.value)} /></label>
-          {error && <p className="form-error" role="alert">{error}</p>}
+          <label>Username<input autoComplete="username" required aria-invalid={Boolean(error)} aria-describedby={error ? "login-error" : undefined} value={username} onChange={(event) => setUsername(event.target.value)} /></label>
+          <label>Password<input autoComplete="current-password" type="password" required aria-invalid={Boolean(error)} aria-describedby={error ? "login-error" : undefined} value={password} onChange={(event) => setPassword(event.target.value)} /></label>
+          {error && <p className="form-error" id="login-error" role="alert">{error}</p>}
           <button className="button button-primary" type="submit" disabled={busy}>{busy ? "Signing in…" : "Sign in"}<ArrowRight size={17} /></button>
         </form>
       </section>

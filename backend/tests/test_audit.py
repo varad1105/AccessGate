@@ -170,6 +170,19 @@ def test_audit_visibility_filters_and_csv_formula_protection() -> None:
     assert row["granted_days"] == 3
     assert row["reason"] == tricky_reason
 
+    from_state_filtered = aud.get(
+        "/api/audit",
+        params={"from_state": "pending", "to_state": "approved", "request_id": r1["id"]},
+    )
+    assert from_state_filtered.status_code == 200
+    assert from_state_filtered.json()["total"] == 1
+    created_state_filtered = aud.get(
+        "/api/audit",
+        params={"from_state": "created", "to_state": "pending", "request_id": r1["id"]},
+    )
+    assert created_state_filtered.status_code == 200
+    assert created_state_filtered.json()["total"] == 1
+
     # Invalid filter params -> 422
     assert aud.get("/api/audit", params={"state": "invalid"}).status_code == 422
     assert aud.get("/api/audit", params={"request_id": "not-a-uuid"}).status_code == 422

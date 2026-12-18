@@ -31,6 +31,7 @@ Seeded automatically from `SEED_PASSWORD` (default in `.env.example` is `AccessG
 
 * **Backend tests:** `make test` (or `docker compose stop backend && docker compose run --rm backend pytest -v && docker compose start backend`)
 * **Playwright E2E:** `make e2e` (on Windows with low C: space, set `PLAYWRIGHT_BROWSERS_PATH=D:\ms-playwright`)
+  * The Playwright config defaults `DAY_SECONDS` to `5` for E2E, so the fast-expiry test runs by default instead of being skipped.
 * **Fast expiry mode:** Set `DAY_SECONDS=5` so 1 granted day expires in 5 seconds (default `86400`).
 
 ### Environment Variables (`.env.example`)
@@ -69,11 +70,11 @@ Seeded automatically from `SEED_PASSWORD` (default in `.env.example` is `AccessG
 | Recursive CTE impact query (constant queries) | Done | `backend/app/datasets.py` | `test_datasets.py`, BFS (`55` = `55`) |
 | Consumer view (`/datasets`, `/my-requests`) | Done | `frontend/src/consumerPages.tsx` | Build + 360px check |
 | Owner inbox (`/inbox`, max 50, optimistic rollback) | Done | `frontend/src/ownerPages.tsx` | Build + Playwright mock |
-| Lineage graph (`/lineage`, Cytoscape, `?stress=1000`) | Done | `frontend/src/lineagePage.tsx` | Build + browser check (Q3 TODO) |
-| Auditor view (`/audit`, filters, CSV, live SSE) | Done | `frontend/src/auditPage.tsx`, `backend/app/audit.py` | Build + manual check |
-| Accessibility pass (skip link, alert region, motion) | Done | `App.tsx`, `feedback.tsx`, `style.css` | Keyboard check |
-| Playwright E2E (2-owner race + `DAY_SECONDS=5`) | Partial | `e2e/race_and_expiry.spec.ts` | TODO: run 5x cleanly |
-| Public deployment & Lighthouse | Done | `Dockerfile`, `render.yaml`, `DEPLOY.md` | Live on Render + Neon; Lighthouse 94/96/100 |
+| Lineage graph (`/lineage`, Cytoscape, `?stress=1000`) | Done | `frontend/src/lineagePage.tsx` | Build + headless Chromium check (Q3 measured with mocked API fixture) |
+| Auditor view (`/audit`, filters, CSV, live SSE) | Done | `frontend/src/auditPage.tsx`, `backend/app/audit.py` | Build + mocked-API Playwright filter/CSV check |
+| Accessibility pass (skip link, alert region, motion) | Done | `App.tsx`, `feedback.tsx`, `hooks/useDialogFocus.ts`, `style.css` | Headless Chromium keyboard/dialog check (mocked API) |
+| Playwright E2E (2-owner race + `DAY_SECONDS=5`) | Partial | `e2e/race_and_expiry.spec.ts` | TODO: run 5x cleanly against real Postgres/Docker stack |
+| Public deployment & Lighthouse | Partial (unverified) | `Dockerfile`, `render.yaml`, `DEPLOY.md` | Not tested yet: no live URL or Lighthouse results recorded |
 
 ## Stand-ins and Assumptions
 
@@ -81,3 +82,4 @@ Seeded automatically from `SEED_PASSWORD` (default in `.env.example` is `AccessG
 * Demo passwords are set via `SEED_PASSWORD` (no real personal data).
 * Free-tier cloud hosts may sleep or interrupt long-lived SSE connections / background expiry tasks; local `make run` runs continuously.
 * TODO: Note any test or E2E run not completed before submission.
+* **Currently unverified:** real Docker/Postgres `make test`, real-stack Playwright E2E (including 5 clean runs), live Render deployment, and Lighthouse scores. The mocked-API checks above do not replace those runs.

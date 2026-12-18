@@ -42,22 +42,27 @@ interface Adjacency {
 }
 
 function makeStressGraph(source: DataGraph, targetCount: number): DataGraph {
-  const nodes = source.nodes.slice(0, targetCount);
-  const edges = source.edges.map((edge) => ({ ...edge }));
-  const groups = Math.ceil(Math.max(0, targetCount - source.nodes.length) / source.nodes.length);
+  if (source.nodes.length === 0 || targetCount <= 0) return { nodes: [], edges: [] };
+  const nodes: GraphNode[] = [];
+  const edges: GraphEdge[] = [];
+  const groupCount = Math.ceil(targetCount / source.nodes.length);
 
-  for (let group = 1; group <= groups && nodes.length < targetCount; group += 1) {
-    const idMap = new Map<string, string>();
+  for (let group = 0; group < groupCount && nodes.length < targetCount; group += 1) {
+    // Map every source node before the node cap is applied, so edge remapping
+    // is not truncated by the cap. Edges are added only when both endpoints
+    // were actually added to this group, keeping the stress graph consistent.
+    const idMap = new Map(
+      source.nodes.map((node) => [node.id, group === 0 ? node.id : `stress-${group}-${node.id}`]),
+    );
+    const included = new Set<string>();
     for (const node of source.nodes) {
       if (nodes.length >= targetCount) break;
-      const newId = `stress-${group}-${node.id}`;
-      idMap.set(node.id, newId);
-      nodes.push({ ...node, id: newId });
+      included.add(node.id);
+      nodes.push(group === 0 ? { ...node } : { ...node, id: idMap.get(node.id)! });
     }
     for (const edge of source.edges) {
-      const sourceId = idMap.get(edge.source);
-      const targetId = idMap.get(edge.target);
-      if (sourceId && targetId) edges.push({ source: sourceId, target: targetId });
+      if (!included.has(edge.source) || !included.has(edge.target)) continue;
+      edges.push({ source: idMap.get(edge.source)!, target: idMap.get(edge.target)! });
     }
   }
 
@@ -244,6 +249,7 @@ export function CytoscapeLineagePage() {
     cy.on("tap", "node", handleNodeTap);
     cy.on("tap", handleBackgroundTap);
 
+    const logPrefix = stressMode ? "[lineage stress]" : "[lineage]";
     let lastPanAt = 0;
     let frameStartedAt = 0;
     let frameCount = 0;
@@ -251,7 +257,7 @@ export function CytoscapeLineagePage() {
     const sampleFrames = (timestamp: number) => {
       frameCount += 1;
       if (timestamp - frameStartedAt >= 1000) {
-        console.info(`[lineage stress] pan FPS: ${frameCount}`);
+        console.info(`${logPrefix} pan FPS: ${frameCount}`);
         frameCount = 0;
         frameStartedAt = timestamp;
       }
@@ -262,7 +268,6 @@ export function CytoscapeLineagePage() {
       frameId = requestAnimationFrame(sampleFrames);
     };
     const handlePan = () => {
-      if (!stressMode) return;
       lastPanAt = performance.now();
       if (!frameId) {
         frameStartedAt = lastPanAt;
@@ -273,7 +278,9 @@ export function CytoscapeLineagePage() {
     cy.on("pan", handlePan);
     cy.ready(() => {
       setRendered(true);
-      if (stressMode) console.info(`[lineage stress] initial render: ${(performance.now() - startedAt).toFixed(1)} ms`);
+      console.info(
+        `${logPrefix} initial render (${graph.nodes.length} nodes, ${graph.edges.length} edges): ${(performance.now() - startedAt).toFixed(1)} ms`,
+      );
     });
 
     return () => {
@@ -310,8 +317,11 @@ export function CytoscapeLineagePage() {
       });
       cy.getElementById(nodeId).addClass("lineage-focus");
     });
-    if (stressMode) console.info(`[lineage stress] selection highlight: ${(performance.now() - startedAt).toFixed(1)} ms`);
-  }, [adjacency, nodeId, rendered, stressMode]);
+    const logPrefix = stressMode ? "[lineage stress]" : "[lineage]";
+    console.info(
+      `${logPrefix} selection highlight (${graph?.nodes.length ?? 0} nodes): ${(performance.now() - startedAt).toFixed(1)} ms`,
+    );
+  }, [adjacency, graph, nodeId, rendered, stressMode]);
 
   useEffect(() => {
     if (!debouncedSearch || !adjacency || !rendered) return;
@@ -327,10 +337,13 @@ export function CytoscapeLineagePage() {
     if (!cy) return;
     const startedAt = performance.now();
     setSelectedNodeUrl(match.id);
+    const logPrefix = stressMode ? "[lineage stress]" : "[lineage]";
     cy.animate({ center: { eles: cy.getElementById(match.id) }, zoom: Math.max(cy.zoom(), 1.05) }, {
       duration: 380,
       complete: () => {
-        if (stressMode) console.info(`[lineage stress] search focus: ${(performance.now() - startedAt).toFixed(1)} ms`);
+        console.info(
+          `${logPrefix} search focus (${graph?.nodes.length ?? 0} nodes): ${(performance.now() - startedAt).toFixed(1)} ms`,
+        );
       },
     });
   }, [adjacency, debouncedSearch, graph, rendered, stressMode]);

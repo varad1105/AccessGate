@@ -1,6 +1,7 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AlertTriangle, Check, LoaderCircle, RotateCw, X } from "lucide-react";
 
+import { useDialogFocus } from "../hooks/useDialogFocus";
 import { ApiError } from "../lib/api";
 
 export function LoadingSkeleton({ rows = 4 }: { rows?: number }) {
@@ -101,6 +102,9 @@ export function SessionExpiredDialog({
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const dialogRef = useRef<HTMLElement>(null);
+  // Required modal: focus is trapped, but Escape cannot dismiss it before re-authentication.
+  useDialogFocus(dialogRef, { active: open });
 
   if (!open) return null;
 
@@ -120,14 +124,14 @@ export function SessionExpiredDialog({
 
   return (
     <div className="dialog-backdrop">
-      <section className="dialog" role="dialog" aria-modal="true" aria-labelledby="session-title">
+      <section className="dialog" ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="session-title">
         <p className="eyebrow">SESSION ENDED</p>
         <h2 id="session-title">Sign in to continue</h2>
         <p>Your current page will be restored after you sign in.</p>
         <form className="form-stack" onSubmit={submit}>
-          <label>Username<input autoComplete="username" required value={username} onChange={(event) => setUsername(event.target.value)} /></label>
-          <label>Password<input autoComplete="current-password" type="password" required value={password} onChange={(event) => setPassword(event.target.value)} /></label>
-          {error && <p className="form-error" role="alert">{error}</p>}
+          <label>Username<input autoComplete="username" required data-autofocus aria-invalid={Boolean(error)} aria-describedby={error ? "session-error" : undefined} value={username} onChange={(event) => setUsername(event.target.value)} /></label>
+          <label>Password<input autoComplete="current-password" type="password" required aria-invalid={Boolean(error)} aria-describedby={error ? "session-error" : undefined} value={password} onChange={(event) => setPassword(event.target.value)} /></label>
+          {error && <p className="form-error" id="session-error" role="alert">{error}</p>}
           <button className="button button-primary" type="submit" disabled={busy}>
             {busy ? <LoaderCircle className="spin" size={17} /> : null}
             Sign in again
