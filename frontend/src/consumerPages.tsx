@@ -179,6 +179,8 @@ function RequestAccessDialog({
     } catch (error) {
       if (error instanceof ApiError && error.code === "DUPLICATE") {
         setDuplicate(true);
+      } else if (error instanceof ApiError && error.code === "FORBIDDEN") {
+        setServerError("Your session changed in another tab. Sign in as a consumer to request access.");
       } else if (error instanceof ApiError && error.status === 422) {
         const mapped = getServerFieldErrors(error);
         setFieldErrors((current) => ({ ...current, ...mapped }));
@@ -254,6 +256,10 @@ export function ConsumerDatasetsPage() {
   const [page, setPage] = useState(1);
   const [selectedDataset, setSelectedDataset] = useState<Dataset | null>(null);
   const { user } = useAuth();
+
+  useEffect(() => {
+    if (user && user.role !== "consumer") setSelectedDataset(null);
+  }, [user]);
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => setDebouncedSearch(search.trim()), 300);

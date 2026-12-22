@@ -58,6 +58,10 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
         detail: { returnTo: `${window.location.pathname}${window.location.search}${window.location.hash}` },
       }));
     }
+    if (response.status === 403 && error.code === "FORBIDDEN") {
+      // The shared auth cookie may have been replaced by a login in another tab.
+      window.dispatchEvent(new CustomEvent("accessgate:forbidden"));
+    }
     throw error;
   }
 
