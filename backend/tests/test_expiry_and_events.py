@@ -217,16 +217,17 @@ def test_sse_events_auth_replay_role_scoping_and_heartbeat(
 
             def read_events(
                 client: httpx.Client,
-                last_event_id: int,
+                last_event_id: int | None,
                 expected_count: int,
                 expect_heartbeat: bool = False,
             ) -> tuple[list[dict], bool]:
                 collected: list[dict] = []
                 saw_heartbeat = False
+                headers = {} if last_event_id is None else {"Last-Event-ID": str(last_event_id)}
                 with client.stream(
                     "GET",
                     "/api/events",
-                    headers={"Last-Event-ID": str(last_event_id)},
+                    headers=headers,
                 ) as stream:
                     assert stream.status_code == 200
                     for line in stream.iter_lines():
@@ -256,6 +257,12 @@ def test_sse_events_auth_replay_role_scoping_and_heartbeat(
             anna_events, _ = read_events(anna, baseline_event_id, 2)
             assert [e["type"] for e in anna_events] == ["request.created", "request.approved"]
             assert all(e["request_id"] == r1["id"] for e in anna_events)
+
+            # A fresh connection without Last-Event-ID starts at the latest event
+            # instead of replaying history and triggering a refetch storm.
+            fresh_events, saw_fresh_hb = read_events(anna, None, 0, expect_heartbeat=True)
+            assert saw_fresh_hb is True
+            assert fresh_events == []
 
             # Auditor receives all 3 events (r1 created, r2 created, r1 approved)
             aud_events, _ = read_events(aud, baseline_event_id, 3)

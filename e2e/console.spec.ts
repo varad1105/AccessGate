@@ -58,7 +58,7 @@ test("consumer filters the catalog and gets inline request validation", async ({
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/\/datasets$/);
 
-  const search = page.getByRole("textbox", { name: "Search names and descriptions" });
+  const search = page.getByRole("textbox", { name: "Search datasets" });
   await search.fill("customer_source_00");
   await expect(page.locator(".dataset-card")).toHaveCount(2);
   await search.fill("");
@@ -145,7 +145,7 @@ test("bulk inbox reconciles each result and keeps failed rows selected", async (
   await signInAsOwner(page);
   await expect(page.locator(".owner-request-card")).toHaveCount(3);
   await page.getByRole("checkbox", { name: "Select all pending requests on this page" }).check();
-  await expect(page.getByText("3 selected")).toBeVisible();
+  await expect(page.getByText("3 selected / max 50", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Approve", exact: true }).click();
   await page.getByLabel("Granted days (optional)").fill("10");
   await page.getByRole("button", { name: "Approve selected" }).click();
@@ -158,7 +158,7 @@ test("bulk inbox reconciles each result and keeps failed rows selected", async (
   await page.getByRole("button", { name: "Return to inbox" }).click();
 
   await expect(page.locator(".owner-request-card")).toHaveCount(1);
-  await expect(page.getByText("2 selected")).toBeVisible();
+  await expect(page.getByText("2 selected / max 50", { exact: true })).toBeVisible();
   await expect(page.getByRole("checkbox", { name: /Select request for dataset_0003/ })).toBeChecked();
 });
 
@@ -172,8 +172,8 @@ test("select all stops at 50 and disables additional requests", async ({ page })
     await route.continue();
   });
   await signInAsOwner(page);
-  await page.getByRole("checkbox", { name: "Select all pending requests on this page" }).check();
-  await expect(page.getByText("50 selected")).toBeVisible();
+  await page.getByRole("checkbox", { name: "Select all pending requests on this page" }).click();
+  await expect(page.getByText("50 selected / max 50", { exact: true })).toBeVisible();
   await expect(page.getByText("Max 50 requests can be selected.")).toBeVisible();
   await expect(page.getByRole("checkbox", { name: /Select request for dataset_0051/ })).toBeDisabled();
 });

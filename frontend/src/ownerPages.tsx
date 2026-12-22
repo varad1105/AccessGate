@@ -107,6 +107,30 @@ function alreadyDecidedReason(result: BulkDecisionResult): string {
   return `${status} by ${actor} ${ago}${grant}`;
 }
 
+function decisionErrorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.code === "ALREADY_DECIDED") {
+      const details = (error.details ?? {}) as {
+        status?: RequestStatus;
+        decided_by_name?: string | null;
+        decided_at?: string | null;
+        granted_days?: number | null;
+      };
+      if (details.status) {
+        const status = details.status[0].toUpperCase() + details.status.slice(1);
+        const actor = details.decided_by_name?.toLowerCase() ?? "another owner";
+        const decidedAt = details.decided_at ? Date.parse(details.decided_at) : NaN;
+        const seconds = Number.isFinite(decidedAt) ? Math.max(0, Math.floor((Date.now() - decidedAt) / 1000)) : null;
+        const ago = seconds === null ? "recently" : `${seconds} second${seconds === 1 ? "" : "s"} ago`;
+        const grant = details.granted_days ? ` for ${details.granted_days} days` : "";
+        return `Already ${status.toLowerCase()} by ${actor} ${ago}${grant}. The page has been refreshed.`;
+      }
+    }
+    return error.message;
+  }
+  return error instanceof Error ? error.message : "Could not update this request.";
+}
+
 function BulkDecisionDialog({
   action,
   count,
@@ -433,12 +457,14 @@ function RequestDecisionDialog({
   request,
   action,
   sending,
+  errorMessage,
   onCancel,
   onConfirm,
 }: {
   request: OwnerRequest;
   action: "approve" | "deny" | "revoke";
   sending: boolean;
+  errorMessage: string;
   onCancel: () => void;
   onConfirm: (reason: string, grantedDays: number | null) => Promise<void>;
 }) {
@@ -446,6 +472,7 @@ function RequestDecisionDialog({
   const [grantedDays, setGrantedDays] = useState("");
   const [error, setError] = useState("");
   const dialogRef = useRef<HTMLElement>(null);
+  const shownError = error || errorMessage;
   const grantError = Boolean(grantedDays) && (!Number.isInteger(Number(grantedDays)) || Number(grantedDays) < 1 || Number(grantedDays) > request.requested_days);
   useDialogFocus(dialogRef, { onClose: sending ? undefined : onCancel });
 
@@ -459,6 +486,7 @@ function RequestDecisionDialog({
       setError(`Granted days must be between 1 and ${request.requested_days}.`);
       return;
     }
+    setError("");
     await onConfirm(reason.trim(), grantedDays ? Number(grantedDays) : null);
   }
 
@@ -469,11 +497,11 @@ function RequestDecisionDialog({
       {action === "approve" && <>
         <p className="bulk-hint" id="single-decision-hint">Requested duration: {request.requested_days} days. Grant from 1 to {request.requested_days} days.</p>
         <label htmlFor="single-granted-days">Granted days (optional)</label>
-        <input id="single-granted-days" type="number" min={1} max={request.requested_days} step={1} value={grantedDays} data-autofocus aria-invalid={Boolean(error)} aria-describedby={`single-decision-hint${error ? " single-decision-error" : ""}`} onChange={(event) => setGrantedDays(event.target.value)} placeholder={`${request.requested_days} days`} />
+        <input id="single-granted-days" type="number" min={1} max={request.requested_days} step={1} value={grantedDays} data-autofocus aria-invalid={Boolean(shownError)} aria-describedby={`single-decision-hint${shownError ? " single-decision-error" : ""}`} onChange={(event) => setGrantedDays(event.target.value)} placeholder={`${request.requested_days} days`} />
       </>}
       <label htmlFor="single-decision-reason">Reason {action === "approve" ? "(optional)" : "(required)"}</label>
-      <textarea id="single-decision-reason" rows={3} value={reason} data-autofocus={action !== "approve" ? true : undefined} aria-invalid={Boolean(error)} aria-describedby={error ? "single-decision-error" : undefined} onChange={(event) => setReason(event.target.value)} />
-      {error && <p className="form-error" id="single-decision-error" role="alert">{error}</p>}
+      <textarea id="single-decision-reason" rows={3} value={reason} data-autofocus={action !== "approve" ? true : undefined} aria-invalid={Boolean(shownError)} aria-describedby={shownError ? "single-decision-error" : undefined} onChange={(event) => setReason(event.target.value)} />
+      {shownError && <p className="form-error" id="single-decision-error" role="alert">{shownError}</p>}
       <div className="dialog-actions"><button className="button button-secondary" type="button" onClick={onCancel} disabled={sending}>Cancel</button><button className="button button-primary" type="submit" disabled={sending || (action !== "approve" && !reason.trim())}>{sending ? "Saving…" : title}</button></div>
     </form>
   </section></div>;
@@ -486,25 +514,47 @@ export function OwnerRequestDetailPage() {
   const [action, setAction] = useState<"approve" | "deny" | "revoke" | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [submitError, setSubmitError] = useState("");
   const request = query.data;
+
+  function openDecision(nextAction: "approve" | "deny" | "revoke") {
+    setError(null);
+    setSubmitError("");
+    setAction(nextAction);
+  }
+
+  function closeDecision() {
+    setAction(null);
+    setSubmitError("");
+  }
 
   async function submitDecision(reason: string, grantedDays: number | null) {
     if (!request || !action) return;
     setSending(true);
     setError(null);
+    setSubmitError("");
     const path = `/api/requests/${encodeURIComponent(request.id)}/${action}`;
     const body = action === "approve" ? { reason, granted_days: grantedDays } : { reason };
     try {
       const updated = await apiRequest<OwnerRequest>(path, { method: "POST", body: JSON.stringify(body) });
       queryClient.setQueryData<OwnerRequestDetail>(["request", id], (current) => current ? { ...current, ...updated } : current);
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["request", id] }),
-        queryClient.invalidateQueries({ queryKey: ["inbox"] }),
-      ]);
-      notifyToast(`${request.dataset_name} request ${updated.status}.`);
       setAction(null);
+      notifyToast(`${request.dataset_name} request ${updated.status}.`);
+      void queryClient.invalidateQueries({ queryKey: ["request", id] });
+      void queryClient.invalidateQueries({ queryKey: ["inbox"] });
+      void queryClient.invalidateQueries({ queryKey: ["requests"] });
+      void queryClient.invalidateQueries({ queryKey: ["audit"] });
     } catch (reasonError) {
-      setError(reasonError);
+      if (reasonError instanceof ApiError && reasonError.code === "ALREADY_DECIDED") {
+        setError(reasonError);
+        setAction(null);
+        notifyToast(decisionErrorMessage(reasonError), "error");
+        void queryClient.invalidateQueries({ queryKey: ["request", id] });
+        void queryClient.invalidateQueries({ queryKey: ["inbox"] });
+        void queryClient.invalidateQueries({ queryKey: ["requests"] });
+      } else {
+        setSubmitError(decisionErrorMessage(reasonError));
+      }
     } finally {
       setSending(false);
     }
@@ -517,10 +567,10 @@ export function OwnerRequestDetailPage() {
     {request && <>
       <header className="consumer-page-heading"><div><p className="eyebrow">REQUEST / {request.id.slice(0, 8)}</p><h1>{request.dataset_name}</h1><p>{request.dataset_id} · {request.consumer_name}</p></div><StatusBadge status={request.status} /></header>
       <section className="detail-section owner-request-detail"><h2>Request details</h2><dl><div><dt>Purpose</dt><dd>{request.purpose}</dd></div><div><dt>Requested</dt><dd>{request.requested_days} days</dd></div>{request.granted_days !== null && <div><dt>Granted</dt><dd>{request.granted_days} days</dd></div>}</dl></section>
-      {request.status === "pending" && <div className="single-decision-actions"><button className="button button-secondary" type="button" onClick={() => setAction("deny")}>Deny</button><button className="button button-primary" type="button" onClick={() => setAction("approve")}>Approve</button></div>}
-      {request.status === "approved" && <div className="single-decision-actions"><button className="button button-secondary" type="button" onClick={() => setAction("revoke")}>Revoke access</button></div>}
+      {request.status === "pending" && <div className="single-decision-actions"><button className="button button-secondary" type="button" onClick={() => openDecision("deny")}>Deny</button><button className="button button-primary" type="button" onClick={() => openDecision("approve")}>Approve</button></div>}
+      {request.status === "approved" && <div className="single-decision-actions"><button className="button button-secondary" type="button" onClick={() => openDecision("revoke")}>Revoke access</button></div>}
       <section className="detail-section"><h2>History</h2>{request.audit_log.length ? <ol className="timeline">{request.audit_log.map((entry) => <li key={entry.id}><span className="timeline-dot" /><strong>{entry.to_state}</strong><span>{entry.actor_label}</span><time>{new Date(entry.at).toLocaleString()}</time>{entry.reason && <p>{entry.reason}</p>}</li>)}</ol> : <EmptyState title="No history available" detail="Request events will appear here." />}</section>
     </>}
-    {request && action && <RequestDecisionDialog request={request} action={action} sending={sending} onCancel={() => setAction(null)} onConfirm={submitDecision} />}
+    {request && action && <RequestDecisionDialog request={request} action={action} sending={sending} errorMessage={submitError} onCancel={closeDecision} onConfirm={submitDecision} />}
   </>;
 }

@@ -63,8 +63,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           staleTime: 0,
           retry: false,
         });
+        const changed = (previous?.id ?? null) !== (fresh?.id ?? null);
+        if (changed) {
+          // Never show the previous account's cached requests or inbox to a new user.
+          queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== "session" });
+        }
         queryClient.setQueryData(["session"], fresh);
-        if (onlyIfChanged && (previous?.id ?? null) !== (fresh?.id ?? null)) {
+        if (onlyIfChanged && changed) {
           notifyToast(
             fresh
               ? `Session changed in another tab. You are now signed in as ${fresh.display_name}.`
@@ -118,6 +123,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       method: "POST",
       body: JSON.stringify({ username, password }),
     });
+    const previous = queryClient.getQueryData<User | null>(["session"]);
+    if ((previous?.id ?? null) !== user.id) {
+      queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== "session" });
+    }
     queryClient.setQueryData(["session"], user);
     notifyOtherTabs("login");
     return user;

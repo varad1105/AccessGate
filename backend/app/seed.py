@@ -59,10 +59,16 @@ def load_graph() -> dict[str, Any]:
     return graph
 
 
+def _executemany(connection: psycopg.Connection, query: str, params: list[tuple[Any, ...]]) -> None:
+    with connection.cursor() as cursor:
+        cursor.executemany(query, params)
+
+
 def seed_graph(connection: psycopg.Connection, graph: dict[str, Any], password: str) -> None:
     # All demo accounts share SEED_PASSWORD; hash once and batch writes to keep startup fast.
     password_hash = PasswordHasher().hash(password)
-    connection.executemany(
+    _executemany(
+        connection,
         "INSERT INTO users (id, username, password_hash, role, display_name) "
         "VALUES (%s, %s, %s, %s, %s) "
         "ON CONFLICT (id) DO UPDATE SET username = EXCLUDED.username, "
@@ -74,7 +80,8 @@ def seed_graph(connection: psycopg.Connection, graph: dict[str, Any], password: 
         ],
     )
 
-    connection.executemany(
+    _executemany(
+        connection,
         "INSERT INTO datasets "
         "(id, name, layer, sensitivity, description, row_count_approx, last_updated) "
         "VALUES (%s, %s, %s, %s, %s, %s, %s) "
@@ -97,7 +104,8 @@ def seed_graph(connection: psycopg.Connection, graph: dict[str, Any], password: 
 
     connection.execute("DELETE FROM dataset_owners")
     connection.execute("DELETE FROM edges")
-    connection.executemany(
+    _executemany(
+        connection,
         "INSERT INTO dataset_owners (dataset_id, person_name) VALUES (%s, %s)",
         [
             (node["id"], person_name)
@@ -105,7 +113,8 @@ def seed_graph(connection: psycopg.Connection, graph: dict[str, Any], password: 
             for person_name in node["owner_team"]
         ],
     )
-    connection.executemany(
+    _executemany(
+        connection,
         "INSERT INTO edges (source_id, target_id) VALUES (%s, %s)",
         [(edge["source"], edge["target"]) for edge in graph["edges"]],
     )

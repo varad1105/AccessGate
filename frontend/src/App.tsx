@@ -147,7 +147,7 @@ function SessionExpiryHandler() {
 
 function RouterApp() {
   const { user } = useAuth();
-  const stream = useEventStream(Boolean(user));
+  const stream = useEventStream(user?.id ?? null);
   const landingPath = user ? roleHome[user.role] : "/login";
 
   return (
