@@ -11,7 +11,7 @@ import {
   useNavigate,
 } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { Activity, LogOut, ShieldCheck } from "lucide-react";
+import { Activity, ClipboardList, Database, Inbox, LogOut, Network, ScrollText, ShieldCheck } from "lucide-react";
 
 import { AuthProvider, useAuth, type Role } from "./auth/AuthProvider";
 import { LoadingSkeleton, notifyToast, SessionExpiredDialog, ToastRegion } from "./components/feedback";
@@ -66,11 +66,11 @@ function ConsoleLayout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const stream = useContext(LiveStatusContext);
-  const nav = user?.role === "owner"
-    ? [["/datasets", "Datasets"], ["/inbox", "Inbox"], ["/lineage", "Lineage"], ["/audit", "Audit"]]
+  const nav: Array<[string, string, typeof Database]> = user?.role === "owner"
+    ? [["/datasets", "Datasets", Database], ["/inbox", "Inbox", Inbox], ["/lineage", "Lineage", Network], ["/audit", "Audit", ScrollText]]
     : user?.role === "auditor"
-      ? [["/datasets", "Datasets"], ["/lineage", "Lineage"], ["/audit", "Audit"]]
-      : [["/datasets", "Datasets"], ["/my-requests", "My requests"], ["/lineage", "Lineage"]];
+      ? [["/datasets", "Datasets", Database], ["/lineage", "Lineage", Network], ["/audit", "Audit", ScrollText]]
+      : [["/datasets", "Datasets", Database], ["/my-requests", "My requests", ClipboardList], ["/lineage", "Lineage", Network]];
 
   async function signOut() {
     await logout();
@@ -91,7 +91,15 @@ function ConsoleLayout() {
             <Activity size={15} aria-hidden="true" />
             <span>{stream?.status === "connected" ? "Live" : "Reconnecting"}</span>
           </span>
-          <span className="user-label">{user?.display_name}</span>
+          {user && (
+            <span className="user-chip">
+              <span className="user-avatar" aria-hidden="true">{user.display_name.slice(0, 1).toUpperCase()}</span>
+              <span className="user-meta">
+                <span className="user-label">{user.display_name}</span>
+                <span className="user-role">{user.role}</span>
+              </span>
+            </span>
+          )}
           <button className="icon-button" type="button" onClick={signOut} aria-label="Sign out" title="Sign out">
             <LogOut size={18} aria-hidden="true" />
           </button>
@@ -99,9 +107,10 @@ function ConsoleLayout() {
       </header>
 
       <nav className="primary-nav" aria-label="Main navigation">
-        {nav.map(([to, label]) => (
+        {nav.map(([to, label, Icon]) => (
           <NavLink key={to} to={to} end={to === "/datasets" || to === "/inbox" || to === "/audit"}>
-            {label}
+            <Icon size={16} aria-hidden="true" />
+            <span>{label}</span>
           </NavLink>
         ))}
       </nav>
