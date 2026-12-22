@@ -25,6 +25,10 @@ SEED_USERS = (
     ("ben", "ben", "owner", "Ben"),
     ("aud", "aud", "auditor", "Auditor"),
 )
+# Only anna and ben have owner login accounts, so every dataset must include
+# them as owners; otherwise requests for datasets owned only by fixture names
+# (iris, cleo, ...) would never appear in any usable owner's inbox.
+DEMO_OWNER_IDS = ("anna", "ben")
 
 
 def validate_graph(graph: Any) -> None:
@@ -62,6 +66,10 @@ def load_graph() -> dict[str, Any]:
 def _executemany(connection: psycopg.Connection, query: str, params: list[tuple[Any, ...]]) -> None:
     with connection.cursor() as cursor:
         cursor.executemany(query, params)
+
+
+def effective_owner_names(node: dict[str, Any]) -> list[str]:
+    return sorted(set(node["owner_team"]) | set(DEMO_OWNER_IDS))
 
 
 def seed_graph(connection: psycopg.Connection, graph: dict[str, Any], password: str) -> None:
@@ -110,7 +118,7 @@ def seed_graph(connection: psycopg.Connection, graph: dict[str, Any], password: 
         [
             (node["id"], person_name)
             for node in graph["nodes"]
-            for person_name in node["owner_team"]
+            for person_name in effective_owner_names(node)
         ],
     )
     _executemany(

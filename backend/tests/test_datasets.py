@@ -10,7 +10,7 @@ from app.config import get_database_url
 from app.database import get_db, open_app_connection
 from app.main import app
 from app.rate_limit import login_rate_limiter
-from app.seed import DEMO_PASSWORD, load_graph, main as seed_database
+from app.seed import DEMO_PASSWORD, effective_owner_names, load_graph, main as seed_database
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -139,7 +139,7 @@ def test_list_datasets_validates_params_with_422_error_shape() -> None:
         _assert_error_shape(res.json(), "VALIDATION_ERROR")
 
 
-def test_get_dataset_detail_returns_two_owners_and_handles_missing() -> None:
+def test_get_dataset_detail_returns_owners_and_handles_missing() -> None:
     client = TestClient(app)
     _login(client, "anna")
 
@@ -156,8 +156,8 @@ def test_get_dataset_detail_returns_two_owners_and_handles_missing() -> None:
     assert body["description"] == first_node["description"]
     assert body["row_count_approx"] == first_node["row_count_approx"]
     assert body["last_updated"] == first_node["last_updated"]
-    assert sorted(body["owners"]) == sorted(first_node["owner_team"])
-    assert len(body["owners"]) == 2
+    assert sorted(body["owners"]) == effective_owner_names(first_node)
+    assert {"anna", "ben"} <= set(body["owners"])
 
     missing = client.get("/api/datasets/does-not-exist")
     assert missing.status_code == 404
@@ -179,7 +179,7 @@ def test_get_graph_returns_all_nodes_and_edges_gzipped() -> None:
     body = res.json()
     assert len(body["nodes"]) == 300
     assert len(body["edges"]) == 573
-    assert all(len(node["owners"]) == 2 for node in body["nodes"])
+    assert all({"anna", "ben"} <= set(node["owners"]) for node in body["nodes"])
     assert {"source", "target"} == set(body["edges"][0].keys())
 
 
@@ -304,29 +304,41 @@ def test_dataset_impact_is_cycle_safe_and_uses_constant_queries() -> None:
 
 
 def test_dataset_impact_is_limited_to_owners_and_auditors() -> None:
+    dataset_id = "__test_non_owned_dataset__"
     with psycopg.connect(get_database_url()) as connection:
-        dataset_id = connection.execute(
+        connection.execute(
             """
-            SELECT d.id FROM datasets d
-            WHERE NOT EXISTS (
-                SELECT 1 FROM dataset_owners owner
-                WHERE owner.dataset_id = d.id AND owner.person_name = 'anna'
-            )
-            ORDER BY d.id LIMIT 1
-            """
-        ).fetchone()[0]
+            INSERT INTO datasets
+                (id, name, layer, sensitivity, description, row_count_approx, last_updated)
+            VALUES (%s, 'Test Non-Owned Dataset', 'source', 'internal',
+                    'Temporary dataset owned by another team', 0, CURRENT_DATE)
+            ON CONFLICT (id) DO NOTHING
+            """,
+            (dataset_id,),
+        )
+        connection.execute(
+            "INSERT INTO dataset_owners (dataset_id, person_name) VALUES (%s, 'other') "
+            "ON CONFLICT DO NOTHING",
+            (dataset_id,),
+        )
+        connection.commit()
 
-    owner_client = TestClient(app)
-    _login(owner_client, "anna")
-    not_owned = owner_client.get(f"/api/datasets/{dataset_id}/impact")
-    assert not_owned.status_code == 403
+    try:
+        owner_client = TestClient(app)
+        _login(owner_client, "anna")
+        not_owned = owner_client.get(f"/api/datasets/{dataset_id}/impact")
+        assert not_owned.status_code == 403
 
-    consumer_client = TestClient(app)
-    _login(consumer_client, "c1")
-    forbidden = consumer_client.get(f"/api/datasets/{dataset_id}/impact")
-    assert forbidden.status_code == 403
+        consumer_client = TestClient(app)
+        _login(consumer_client, "c1")
+        forbidden = consumer_client.get(f"/api/datasets/{dataset_id}/impact")
+        assert forbidden.status_code == 403
 
-    auditor_client = TestClient(app)
-    _login(auditor_client, "aud")
-    allowed = auditor_client.get(f"/api/datasets/{dataset_id}/impact")
-    assert allowed.status_code == 200
+        auditor_client = TestClient(app)
+        _login(auditor_client, "aud")
+        allowed = auditor_client.get(f"/api/datasets/{dataset_id}/impact")
+        assert allowed.status_code == 200
+    finally:
+        with psycopg.connect(get_database_url()) as connection:
+            connection.execute("DELETE FROM datasets WHERE id = %s", (dataset_id,))
+            connection.commit()

@@ -44,7 +44,7 @@ There are three roles. Each role lands on a different home page after login.
 
 All seeded accounts use the demo password from `SEED_PASSWORD` (default: `AccessGateDemo123!`).
 
-Only the 5 required logins are seeded: `c1`, `c2`, `anna`, `ben`, `aud`. The other 28 owner names appear in dataset ownership data for realism, but do not have login accounts.
+Only the 5 required logins are seeded: `c1`, `c2`, `anna`, `ben`, `aud`. The other 28 owner names appear in dataset ownership data for realism, but do not have login accounts. Because requests must always be actionable by a seeded owner, the seed adds `anna` and `ben` as co-owners of every dataset.
 
 ---
 
@@ -337,7 +337,7 @@ Verified locally in this project workspace:
 - Frontend TypeScript + Vite production build passes.
 - Headless Chromium checks with a mocked API passed for login errors, dialog focus/ARIA behavior, audit filters/CSV, and lineage normal/stress modes.
 - Playwright test discovery lists 10 tests.
-- Graph fixture validated: 300 nodes, 573 edges, 600 owner rows, deterministic stress graph of 1,000 nodes / 1,855 edges.
+- Graph fixture validated: 300 nodes, 573 edges, 600 graph owner entries (1,140 seeded `dataset_owners` rows after adding demo co-owners `anna`/`ben`), deterministic stress graph of 1,000 nodes / 1,855 edges.
 
 Still pending against a real Docker/PostgreSQL stack:
 
@@ -374,7 +374,7 @@ See `README.md`, `decisions.md`, `DEPLOY.md`, and `ai-log.md` for the latest evi
 
 ## 14. Known limitations and assumptions
 
-- Only the 5 required demo logins are seeded; other owners exist only as ownership records.
+- Only the 5 required demo logins are seeded; other owners exist only as ownership records, and `anna`/`ben` are added as co-owners of every dataset so all requests are actionable in the demo.
 - Password reset, email notifications, and full offline write queues are not implemented.
 - Free-tier cloud hosts may sleep or interrupt long-lived SSE connections and background expiry tasks.
 - Accessibility checks were done with headless Chromium keyboard/dialog scenarios, not a full screen-reader or axe audit.

@@ -23,8 +23,16 @@ from app.seed import DEMO_PASSWORD, main as seed_database
 
 
 @pytest.fixture(scope="module", autouse=True)
-def seeded_database() -> None:
+def seeded_database() -> Iterator[None]:
     seed_database()
+    yield
+    with psycopg.connect(get_database_url()) as conn:
+        conn.execute(
+            "INSERT INTO dataset_owners (dataset_id, person_name) "
+            "SELECT id, 'anna' FROM datasets ORDER BY id DESC LIMIT 1 "
+            "ON CONFLICT DO NOTHING"
+        )
+        conn.commit()
 
 
 @pytest.fixture(autouse=True)
@@ -74,6 +82,14 @@ def _get_dataset_ids() -> tuple[str, str]:
             LIMIT 1
             """
         ).fetchone()
+        if other_ds is None:
+            other_ds = conn.execute(
+                "SELECT id AS dataset_id FROM datasets ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+            conn.execute(
+                "DELETE FROM dataset_owners WHERE dataset_id = %s AND person_name = 'anna'",
+                (other_ds["dataset_id"],),
+            )
     assert anna_ds is not None and other_ds is not None
     return anna_ds["dataset_id"], other_ds["dataset_id"]
 
@@ -190,6 +206,15 @@ def test_sse_events_auth_replay_role_scoping_and_heartbeat(
             unauth = anon.get("/api/events")
             assert unauth.status_code == 401
             assert unauth.json()["code"] == "UNAUTHENTICATED"
+
+            # The server startup seed makes anna a co-owner of every dataset;
+            # detach her from other_ds after startup to test owner event scoping.
+            with psycopg.connect(get_database_url()) as conn:
+                conn.execute(
+                    "DELETE FROM dataset_owners WHERE dataset_id = %s AND person_name = 'anna'",
+                    (other_ds,),
+                )
+                conn.commit()
 
             for client, username in ((c1, "c1"), (c2, "c2"), (anna, "anna"), (aud, "aud")):
                 res = client.post(

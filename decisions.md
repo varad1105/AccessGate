@@ -14,7 +14,7 @@
 | Live updates | SSE with increasing event IDs stored in DB, replayed via `Last-Event-ID` | Fixes 30-second disconnect question |
 | Graph | Cytoscape.js (canvas) with preset positions by layer, measured at 300 vs 1,000 nodes | Measured justification required |
 | Impact scope | Downstream datasets (transitive) plus active approved requests on the dataset and every downstream dataset | Documented decision |
-| Owner logins | Seed exactly the 5 required logins (`c1`, `c2`, `anna`, `ben`, `aud`); other 28 owners stored without login | Matches brief |
+| Owner logins | Seed exactly the 5 required logins (`c1`, `c2`, `anna`, `ben`, `aud`); other 28 owners stored without login; add `anna`/`ben` as co-owners of every dataset | Matches brief and keeps every demo request actionable in a seeded owner's inbox |
 
 ## Q1: Authorisation
 

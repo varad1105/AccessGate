@@ -23,8 +23,16 @@ from app.seed import DEMO_PASSWORD, main as seed_database
 
 
 @pytest.fixture(scope="module", autouse=True)
-def seeded_database() -> None:
+def seeded_database() -> Iterator[None]:
     seed_database()
+    yield
+    with psycopg.connect(get_database_url()) as conn:
+        conn.execute(
+            "INSERT INTO dataset_owners (dataset_id, person_name) "
+            "SELECT id, 'anna' FROM datasets ORDER BY id DESC LIMIT 1 "
+            "ON CONFLICT DO NOTHING"
+        )
+        conn.commit()
 
 
 @pytest.fixture(autouse=True)
@@ -56,6 +64,14 @@ def sample_requests() -> Iterator[dict[str, str]]:
             LIMIT 1
             """
         ).fetchone()
+        if not_anna_owned is None:
+            not_anna_owned = conn.execute(
+                "SELECT id AS dataset_id FROM datasets ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+            conn.execute(
+                "DELETE FROM dataset_owners WHERE dataset_id = %s AND person_name = 'anna'",
+                (not_anna_owned["dataset_id"],),
+            )
         assert anna_owned is not None
         assert not_anna_owned is not None
 

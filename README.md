@@ -23,11 +23,11 @@ Seeded automatically from `SEED_PASSWORD` (default in `.env.example` is `AccessG
 | --- | --- | --- | --- |
 | `c1` | consumer | `/datasets` | Consumer 1 |
 | `c2` | consumer | `/datasets` | Consumer 2 |
-| `anna` | owner | `/inbox` | Shares 30 datasets with `ben` |
-| `ben` | owner | `/inbox` | Shares 30 datasets with `anna` |
+| `anna` | owner | `/inbox` | Co-owner of every seeded dataset |
+| `ben` | owner | `/inbox` | Co-owner of every seeded dataset |
 | `aud` | auditor | `/audit` | Read-only across all records |
 
-*Other 28 owner names from `graph.json` are stored in `dataset_owners` with no login.*
+*Other 28 owner names from `graph.json` are stored in `dataset_owners` with no login. The seed also adds `anna` and `ben` as co-owners of every dataset so every request can reach a usable owner inbox.*
 
 ## Testing & Environment
 
@@ -62,7 +62,7 @@ Seeded automatically from `SEED_PASSWORD` (default in `.env.example` is `AccessG
 
 | Requirement | Status | Where in Code | How Tested |
 | --- | --- | --- | --- |
-| Schema, seed (`300 / 573 / 600 / 5`, idempotent) | Done | `backend/migrations/001_initial_schema.sql`, `backend/app/seed.py` | `test_seed.py`, manual psql |
+| Schema, seed (`300 / 573 / 1140 / 5`, idempotent) | Done | `backend/migrations/001_initial_schema.sql`, `backend/app/seed.py` | `test_seed.py`, manual psql |
 | Auth cookies (`httpOnly`, 30m JWT, rate limit) | Done | `backend/app/auth.py`, `backend/app/rate_limit.py` | `test_auth.py`, manual curl |
 | Server-side RBAC + 404 anti-probing | Done | `backend/app/permissions.py` | `test_permissions.py` |
 | Dataset search (`pg_trgm`) + gzip `/api/graph` | Done | `backend/app/datasets.py`, `002_dataset_search_indexes.sql` | `test_datasets.py` |
@@ -80,7 +80,7 @@ Seeded automatically from `SEED_PASSWORD` (default in `.env.example` is `AccessG
 
 ## Stand-ins and Assumptions
 
-* Only the 5 required logins (`c1`, `c2`, `anna`, `ben`, `aud`) are seeded; other 28 owner names exist in `dataset_owners` without logins.
+* Only the 5 required logins (`c1`, `c2`, `anna`, `ben`, `aud`) are seeded; other 28 owner names exist in `dataset_owners` without logins, and `anna`/`ben` are co-owners of every seeded dataset.
 * Demo passwords are set via `SEED_PASSWORD` (no real personal data).
 * Free-tier cloud hosts may sleep or interrupt long-lived SSE connections / background expiry tasks; local `make run` runs continuously.
 * TODO: Note any test or E2E run not completed before submission.
